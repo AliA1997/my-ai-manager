@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { createRoute, lazyRouteComponent } from '@tanstack/react-router';
+import { createRoute, lazyRouteComponent, redirect } from '@tanstack/react-router';
 import { LogsSkeleton } from '../components/logs/LogsSkeleton';
 import { sendJson } from '../lib/api';
 import { PROJECT_KEY } from '../lib/errors-tabs';
@@ -79,4 +79,14 @@ export const logsRoute = createRoute({
   loader: ({ context, deps }) => loader(context.queryClient, deps),
   pendingComponent: LogsSkeleton, // UX-1
   component: lazyRouteComponent(() => import('../components/logs/LogsPage'), 'LogsPage'), // PERF-3
+});
+
+/** /logs is an alias: the header calls the page "Claude logs", so that address works too and lands on /claude. */
+export const logsAliasRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/logs',
+  validateSearch: validateLogsSearch,
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: '/claude', search, replace: true });
+  },
 });

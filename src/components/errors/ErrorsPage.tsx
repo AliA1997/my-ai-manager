@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { getRouteApi } from '@tanstack/react-router';
-import { Suspense, useCallback, useRef, useState, type KeyboardEvent } from 'react';
+import { getRouteApi, Link } from '@tanstack/react-router';
+import { Suspense, useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { findProject, resolveTab, tabsFor, TAB_CONTEXT, type TabId } from '../../lib/errors-tabs';
 import { sessionHref } from '../../lib/format';
 import { SESSION_FILTERS } from '../../lib/logs';
@@ -24,12 +24,39 @@ const SEVERITY_OPTIONS: readonly FilterOption[] = FILTER_VALUES.map((value) => (
   label: SEVERITY_TITLES[value],
 }));
 
-const EMPTY: Record<TabId, string> = {
-  'session-errors': 'No errors logged from sessions yet. Log one from the Claude log page.',
-  'plan-errors': 'No errors logged from planning sessions yet. Log one from a plan’s Claude log.',
-  plans: 'No superpowers plans in this project yet. Files in docs/superpowers/plans/ show up here.',
-  sessions: 'No Claude sessions found in ~/.claude/projects.',
-};
+const claudeLink = (project?: string) => (
+  <Link
+    to="/claude"
+    search={project ? { project } : {}}
+    className="text-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+  >
+    Claude log page
+  </Link>
+);
+
+/** What each empty tab says, and what fills it. */
+function emptyText(tab: TabId, project?: string): ReactNode {
+  switch (tab) {
+    case 'session-errors':
+      return (
+        <>
+          No errors logged from sessions yet. Errors appear here when you log a transcript entry from the{' '}
+          {claudeLink(project)} (click an entry, pick a severity, then Log as error).
+        </>
+      );
+    case 'plan-errors':
+      return (
+        <>
+          No errors logged from planning sessions yet. Log one from a plan session&apos;s transcript on the{' '}
+          {claudeLink(project)}.
+        </>
+      );
+    case 'plans':
+      return 'No superpowers plans in this project yet. Files in docs/superpowers/plans/ show up here.';
+    case 'sessions':
+      return 'No Claude sessions found in ~/.claude/projects. Sessions appear here once you run Claude Code on this computer.';
+  }
+}
 
 type Report = (message: string, isError: boolean) => void;
 
@@ -80,7 +107,7 @@ function ErrorsPanel({
       />
       {data.items.length === 0 ? (
         <p className="py-6 text-muted">
-          {search.q || search.filter ? 'No errors match this search.' : EMPTY[tab]}
+          {search.q || search.filter ? 'No errors match this search.' : emptyText(tab, search.project)}
         </p>
       ) : (
         <ErrorsTable
@@ -109,7 +136,7 @@ function PlansPanel({ project, report }: { project: ProjectView; report: Report 
     (plan: PlanItem) => open.mutate({ intent: 'open-plan', project: project.key, name: plan.name }),
     [open, project.key],
   );
-  if (data.items.length === 0) return <p className="py-6 text-muted">{EMPTY.plans}</p>;
+  if (data.items.length === 0) return <p className="py-6 text-muted">{emptyText('plans')}</p>;
   return <PlansTable items={data.items} onOpen={onOpen} busy={open.isPending} />;
 }
 
@@ -138,7 +165,7 @@ function SessionsPanel() {
         onChange={onFilter}
       />
       {data.sessions.length === 0 ? (
-        <p className="py-6 text-muted">{narrowed ? 'No sessions match this search.' : EMPTY.sessions}</p>
+        <p className="py-6 text-muted">{narrowed ? 'No sessions match this search.' : emptyText('sessions')}</p>
       ) : (
         <SessionsTable items={data.sessions} />
       )}
@@ -182,13 +209,9 @@ function Scope({
           {recent.map((p, i) => (
             <span key={p.key}>
               {i ? ' · ' : ''}
-              <a
-                href={`/errors?project=${encodeURIComponent(p.key)}`}
-                title={p.root}
-                className="text-link underline"
-              >
+              <Link to="/errors" search={{ project: p.key }} title={p.root} className="text-link underline">
                 {p.name}
-              </a>
+              </Link>
             </span>
           ))}
         </p>
@@ -221,7 +244,8 @@ export function ErrorsPage() {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const select = (id: TabId) =>
     void navigate({
-      search: (prev) => ({ ...prev, tab: id, q: undefined, filter: undefined, page: undefined }),
+      // The search text carries over between tabs; the filter differs per tab, so it resets.
+      search: (prev) => ({ ...prev, tab: id, filter: undefined, page: undefined }),
     });
   const onTabKey = (event: KeyboardEvent, i: number) => {
     const last = tabs.length - 1;
@@ -287,14 +311,13 @@ export function ErrorsPage() {
 
   const title = project ? 'Error logs' : 'Recent sessions';
   const asked = Boolean(search.project);
-  const claudeHref = `/claude${project ? `?project=${encodeURIComponent(project.key)}` : ''}`;
 
   return (
     <>
       <title>
         {project ? `Error logs · ${project.name} · My AI Manager` : 'Recent sessions · My AI Manager'}
       </title>
-      <PageHeader title={title} claudeHref={claudeHref} />
+      <PageHeader title={title} claudeProject={project?.key} errorsProject={search.project} />
       <Scope
         project={project}
         recent={project ? [] : projectList.projects.slice(0, 5)}
@@ -339,7 +362,7 @@ export function ErrorsPage() {
           >
             <h2 className="sr-only">{t.title}</h2>
             {t.id === active ? (
-              <Suspense fallback={<SkeletonRows label={`Loading ${t.title}`} />}>
+              <Suspense fallback={<SkeletonRows label={`Loading ${t.title.toLowerCase()}…`} />}>
                 {t.id === 'plans' && project ? <PlansPanel project={project} report={report} /> : null}
                 {t.id === 'sessions' ? <SessionsPanel /> : null}
                 {t.id === 'session-errors' || t.id === 'plan-errors' ? (

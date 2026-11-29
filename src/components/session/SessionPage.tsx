@@ -3,12 +3,15 @@ import { getRouteApi } from '@tanstack/react-router';
 import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import { basename } from '../../lib/format';
 import { sessionPageQuery } from '../../lib/queries';
+import { lostConnectionText } from '../../lib/session-ui';
 import { PageHeader } from '../shared/PageHeader';
 import { ArtifactFrame } from './ArtifactFrame';
 import { ChatPanel, QueuedNotes } from './ChatPanel';
 import { ClaudeLogTab } from './ClaudeLogTab';
 import { Composer } from './Composer';
+import { ConfirmDialog } from './ConfirmDialog';
 import { ConnectionCard } from './ConnectionCard';
+import { UsageCard } from './UsageCard';
 import { DecisionBar } from './DecisionBar';
 import { FeedbackDialog } from './FeedbackDialog';
 import { PanelHeader } from './PanelHeader';
@@ -78,6 +81,7 @@ const Tabs = memo(function Tabs() {
 /** Shown once the session has ended: resume it with its history, or start a fresh round. */
 const EndedBanner = memo(function EndedBanner() {
   const s = useSessionContext();
+  const freshRef = useRef<HTMLDialogElement>(null);
   if (!s.ended) return null;
   return (
     <div
@@ -94,10 +98,39 @@ const EndedBanner = memo(function EndedBanner() {
       </button>
       <button
         type="button"
-        onClick={() => void s.restart('new-session')}
+        onClick={() => freshRef.current?.showModal()}
         className="rounded-md border border-line px-3 py-1 hover:bg-page focus-visible:outline-2 focus-visible:outline-accent"
       >
         Start fresh
+      </button>
+      <ConfirmDialog
+        dialogRef={freshRef}
+        variant="danger"
+        title="Start a fresh session?"
+        text="The conversation and any unsent notes are cleared from this page, and the agent starts without them. Choose Resume instead to keep the history."
+        okLabel="Start fresh"
+        onOk={() => void s.restart('new-session')}
+      />
+    </div>
+  );
+});
+
+/** After the live connection has been closed for a few seconds: say so, offer Retry, and tell when the last update came. */
+const LostConnectionBanner = memo(function LostConnectionBanner() {
+  const s = useSessionContext();
+  if (s.live.status !== 'lost') return null;
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-3 py-2 text-fg"
+    >
+      <span>{lostConnectionText(s.live.lastMessageAt)}</span>
+      <button
+        type="button"
+        onClick={s.retryLive}
+        className="rounded-md border border-line px-3 py-1 hover:bg-page focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        Retry now
       </button>
     </div>
   );
@@ -134,7 +167,9 @@ function Review({ baseUrl }: { baseUrl: string }) {
             className="flex w-96 max-w-[45vw] min-w-72 flex-col border-l border-line bg-page"
           >
             <PanelHeader />
+            <LostConnectionBanner />
             <ConnectionCard onViewLog={() => s.selectTab('log')} onFeedback={openFeedback} copy={copy} />
+            <UsageCard />
             <WorkflowBar />
             <NextStageNotice />
             <EndedBanner />

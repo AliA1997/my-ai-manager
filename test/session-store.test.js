@@ -56,8 +56,10 @@ test("chat anchors and idempotent retry", async (t) => {
   const k = session.key;
   await s.queuePrompts(k, { prompts: [P("1"), P("2", { tag: "text" }), P("3", { tag: "div", selector: "#x" })] });
   assert.deepEqual((await s.getSession(k)).chat.map((c) => c.anchor), ["", "text selection", "div #x"]);
+  await s.queuePrompts(k, { prompts: [P("4", { tag: "h2", selector: "#r", text: "Rollout   plan" })] });
+  assert.equal((await s.getSession(k)).chat.at(-1).anchor, "Heading: “Rollout plan”", "readable label, not the selector");
   assert.deepEqual(await s.queuePrompts(k, { prompts: [P("1")] }), { accepted: 0 });
-  assert.equal((await s.getSession(k)).chat.length, 3);
+  assert.equal((await s.getSession(k)).chat.length, 4);
 });
 
 test("end via queue", async (t) => {

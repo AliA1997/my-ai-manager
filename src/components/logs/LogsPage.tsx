@@ -169,7 +169,6 @@ export function LogsPage() {
   const navigate = route.useNavigate();
   const { data } = useSuspenseQuery(sessionsQuery({ q: search.q, filter: search.filter }));
   const id = resolveSessionId(search.id, data.sessions);
-  const errorsLink = search.project ? `/errors?project=${encodeURIComponent(search.project)}` : '/errors';
   const onFilter = useCallback(
     (next: { q: string; filter: string }) =>
       void navigate({
@@ -185,7 +184,7 @@ export function LogsPage() {
 
   return (
     <>
-      <PageHeader title="Claude session logs" errorsHref={errorsLink} />
+      <PageHeader title="Claude session logs" claudeProject={search.project} errorsProject={search.project} />
       <div className="px-6">
         <DataFilter
           label="Search and filter Claude sessions"
@@ -205,7 +204,7 @@ export function LogsPage() {
             message={
               search.q || search.filter
                 ? 'No Claude sessions match this search.'
-                : 'No Claude sessions found in ~/.claude/projects.'
+                : 'No Claude sessions found in ~/.claude/projects. Sessions appear here once you run Claude Code on this computer.'
             }
           />
         </>

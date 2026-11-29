@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // UX rubric browser checks (docs/conventions/UX-RUBRIC.md): UX-1, 2, 4, 8, 11, 12, 13, 14, 16, 17.
-// Runs against the user's installed Chrome only (channel "chrome"); it never downloads a browser.
+// Runs against the installed Chrome (channel "chrome"), else Playwright's Chromium if it is already installed;
+// it never downloads a browser. Also: the sign-in page (401), empty states, and a banned-terms check on copy.
 // Usage: npm run build:app && npm run test:ux
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -15,6 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CLI = path.join(ROOT, "bin", "see-plan.js");
 const VIEWPORTS = [
   { name: "desktop", width: 1440, height: 1000 },
+  { name: "tablet", width: 768, height: 1024 },
   { name: "phone", width: 390, height: 844 },
 ];
 const SCHEMES = ["light", "dark"];
@@ -38,12 +40,40 @@ function cli(env, args) {
 
 const failures = [];
 const passes = new Map();
+/** Records a result. A FAIL is sticky: a later PASS for the same id never turns it back into PASS. */
 function check(id, ok, where, detail = "") {
-  const key = id;
-  if (!passes.has(key)) passes.set(key, true);
   if (!ok) {
-    passes.set(key, false);
+    passes.set(id, false);
     failures.push(`${id} ${where}${detail ? `: ${detail}` : ""}`);
+  } else if (!passes.has(id)) {
+    passes.set(id, true);
+  }
+}
+
+/** Old names must not appear in user-facing copy: "my-lavish" never, "see-plan" only where the alias is explained. */
+function bannedTerms(text) {
+  const hits = [];
+  for (const line of text.split("\n")) {
+    if (/my-lavish/i.test(line)) hits.push(line.trim().slice(0, 80));
+    else if (/see-plan/i.test(line) && !/alias/i.test(line)) hits.push(line.trim().slice(0, 80));
+  }
+  return hits;
+}
+
+async function checkCopy(page, label) {
+  const hits = bannedTerms(await page.evaluate(() => document.body.innerText));
+  check("UX-terms", hits.length === 0, label, `banned terms in: ${hits.slice(0, 3).join(" | ")}`);
+}
+
+async function launchBrowser() {
+  try {
+    return { browser: await chromium.launch({ channel: "chrome", headless: true }), which: "Chrome" };
+  } catch (chromeError) {
+    try {
+      return { browser: await chromium.launch({ headless: true }), which: "Playwright Chromium" };
+    } catch {
+      throw chromeError;
+    }
   }
 }
 
@@ -92,8 +122,8 @@ async function auditPage(page, label, { isSession }) {
     const id = v.id === "color-contrast" ? "UX-13" : v.id === "label" || v.id === "select-name" ? "UX-16" : "UX-axe";
     check(id, false, label, `${v.id} (${v.nodes.length}): ${v.nodes[0]?.target?.join(" ")}`);
   }
-  check("UX-13", true, label);
-  check("UX-16", true, label);
+  if (!bad.some((v) => v.id === "color-contrast")) check("UX-13", true, label);
+  if (!bad.some((v) => v.id === "label" || v.id === "select-name")) check("UX-16", true, label);
 
   // UX-14: Tab moves through distinct elements, each with a visible focus indicator.
   // An open modal <dialog> traps focus on purpose (A11Y-4): then Tab must stay inside it.
@@ -124,7 +154,9 @@ async function auditPage(page, label, { isSession }) {
 async function main() {
   const port = await freePort();
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "mla-ux-"));
-  const env = { ...process.env, MY_LAVISH_PORT: String(port), MY_LAVISH_STATE_DIR: stateDir };
+  const env = { ...process.env, MY_LAVISH_PORT: String(port), MY_LAVISH_STATE_DIR: stateDir, MY_LAVISH_DATA_DIR: path.join(stateDir, "data"), MY_LAVISH_NO_OPEN: "1" };
+  delete env.PINECONE_API_KEY; // never write test data to a real Pinecone index
+  delete env.USE_PINECONE;
   let browser;
   try {
     // UX rubric Q15: seed one session from the example plan.
@@ -140,12 +172,30 @@ async function main() {
     ];
 
     try {
-      browser = await chromium.launch({ channel: "chrome", headless: true });
+      const launched = await launchBrowser();
+      browser = launched.browser;
+      console.log(`Browser: ${launched.which}`);
     } catch (e) {
-      console.error(`FAIL: could not start the installed Chrome (channel "chrome"). No checks ran.\n${e.message.split("\n")[0]}`);
+      console.error(`FAIL: could not start Chrome (channel "chrome") or Playwright's Chromium (npx playwright install chromium). No checks ran.\n${e.message.split("\n")[0]}`);
       process.exitCode = 1;
       return;
     }
+
+    // The sign-in page: a browser without the cookie gets 401 and a page that says how to sign in.
+    const anon = await browser.newContext();
+    const anonPage = await anon.newPage();
+    for (const p of ["/", "/errors"]) {
+      const res = await anonPage.goto(`http://127.0.0.1:${port}${p}`, { waitUntil: "domcontentloaded" });
+      check("UX-auth", res?.status() === 401, `sign-in ${p}`, `HTTP ${res?.status()}`);
+      const text = await anonPage.evaluate(() => document.body.innerText);
+      check("UX-auth", /see url/.test(text), `sign-in ${p}`, "the 401 page does not say to run `see url`");
+      await checkCopy(anonPage, `sign-in ${p}`);
+      const axe = await new AxeBuilder({ page: anonPage }).analyze();
+      const bad = axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+      check("UX-auth", bad.length === 0, `sign-in ${p}`, bad.map((v) => v.id).join(","));
+    }
+    await anon.close();
+
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(cli(env, ["url", "dashboard"]).url, { waitUntil: "networkidle" });
@@ -163,6 +213,12 @@ async function main() {
           const dark = bg === "rgb(18, 13, 23)";
           check("UX-8", scheme === "dark" ? dark : !dark, label, `body background ${bg}`);
           await auditPage(page, label, p);
+          await checkCopy(page, label);
+          // Empty states: the data folder is new, so errors and notifications must explain themselves, not render blank.
+          if (p.path === "/errors" || p.path === "/notifications") {
+            const words = await page.evaluate(() => (document.querySelector("main")?.innerText ?? "").trim().split(/\s+/).length);
+            check("UX-empty", words >= 5, label, `main shows only ${words} word(s) with no data`);
+          }
         }
       }
     }

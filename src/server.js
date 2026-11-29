@@ -17,7 +17,8 @@ import { DataHub } from "../helpers/data-hub.js";
 import { pageParams } from "../helpers/pagination.js";
 import { registerDataRoutes } from "./data-routes.js";
 import { narrowSessions } from "../helpers/session-filter.js";
-import { APP_BUILD_HINT, appBuilt, createAppHtml } from "./app-shell.js";
+import { appBuilt, appNotBuiltHtml, createAppHtml, statusPageHtml } from "./app-shell.js";
+import { redactSecrets } from "./redact.js";
 import { isSeverity, needsReason, SEVERITIES } from "./severity.js";
 import { serializeChat } from "./markdown.js";
 import { sessionKey, StoreError } from "./session-store.js";
@@ -35,11 +36,14 @@ import { findProjectRoot, isPlanFileName, listSuperpowersPlans } from "./project
 import { getProject, isProjectKey, listProjects, registerProject } from "./project-store.js";
 import { CONTENT_TYPES, PUBLIC_ASSETS, readAsset } from "./assets.js";
 import { createClaudeSessionLister, findLastPromptAt, findTranscript, readTranscript } from "./claude-log.js";
-import { buildPrompt, claudeStatus as realClaudeStatus, findRepoRoot, isClaudeSessionId, launchClaude as realLaunchClaude } from "./claude-launcher.js";
+import { buildPrompt, claudeStatus as realClaudeStatus, findClaude, findRepoRoot, isClaudeSessionId, launchClaude as realLaunchClaude, launchLabel } from "./claude-launcher.js";
+import { buildHeadlessPrompt, feedbackMessage, runHeadlessTurn } from "./claude-headless.js";
+import { ClaudeWatcher } from "./claude-watch.js";
 import { escapeHtml } from "./markdown.js";
 import { COOKIE_MAX_AGE_S, bearerOf, capFor, COOKIE_NAME, legacyCookieNameFor, cookieValueFor, createNonceStore, createToken, parseCookies, safeEqual, safeNext } from "./auth.js";
 import { scheduleIdleWarnings } from "./console-log.js";
 import { detectEnvironment, parseEnvHeader } from "./environment.js";
+import { clearClaudeToken, readClaudeToken, saveClaudeToken } from "./claude-token.js";
 
 export { PUBLIC_ASSETS };
 const ALLOWED_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -166,6 +170,11 @@ export function createServer({
   allowedHosts = [], // H5: extra exact Host names (port forwarders); only ever added on top of the token check
   nonceTtlMs = 60000,
   launcherConfig = {}, // H3: { launcher, terminal } from MY_LAVISH_LAUNCHER / MY_LAVISH_TERMINAL / config.json
+  runTurn = runHeadlessTurn, // one headless `claude -p` turn (tests pass a fake)
+  findClaudePath = findClaude,
+  watchClaude = false, // the CLI turns it on: one recursive fs.watch on ~/.claude/projects, pushed on /api/claude-events
+  claudeTokenEnv = process.env, // where CLAUDE_CODE_OAUTH_TOKEN may already be set (it wins over the saved file)
+  claudeEnv = async () => ({}), // extra env for Claude windows (CLAUDE_CODE_OAUTH_TOKEN from `see claude-token set`), read per click
   idleWarnings = false, // S4: log the idle countdown at 5 min and 1 min (the server window shows it)
 }) {
   let cancelIdleWarnings = null;
@@ -184,6 +193,14 @@ export function createServer({
   const titleOf = (s) => path.basename(s?.source_file ?? s?.file ?? "session");
   const claudeSessions = createClaudeSessionLister({ ttlMs: claudeSessionTtlMs });
   const app = express();
+  app.disable("x-powered-by");
+  // Every response, API and 401 included: no MIME sniffing, no Referer leaving the page, no cross-site embedding.
+  app.use((req, res, next) => {
+    res.set("X-Content-Type-Options", "nosniff");
+    res.set("Referrer-Policy", "no-referrer");
+    res.set("Cross-Origin-Resource-Policy", "same-origin");
+    next();
+  });
   const events = new EventEmitter();
   const wss = new WebSocketServer({ noServer: true });
   const sockets = new Map(); // key -> Set<WebSocket>
@@ -196,6 +213,86 @@ export function createServer({
   let pingTimer = null;
   let idleTimer = null;
   const claudeLinks = new Map(); // key -> { claudeSessionId, transcriptPath }: keeps state.json off the log hot path
+  const headless = new Map(); // key -> { sessionId, claudePath, cwd, started, running, usage: [per-turn usage] }
+  let watcher = null; // started once the server is listening, so a server that never binds never watches
+  const claudeListeners = new Set(); // open /api/claude-events responses
+  const onClaudeChange = (change) => {
+    const data = `data: ${JSON.stringify({ type: "transcript", id: change.id, usage: change.usage, updated_at: change.updated_at })}\n\n`;
+    for (const r of claudeListeners) r.write(data);
+  };
+  function startWatcher() {
+    if (!watchClaude || watcher) return;
+    watcher = new ClaudeWatcher({ claudeDir });
+    watcher.on("error", (e) => log(`claude watcher: ${e.message}`));
+    watcher.on("change", onClaudeChange);
+    watcher.start();
+  }
+
+  /** Totals for the panel: each headless turn's tokens and API-equivalent cost. */
+  function usageSummary(h) {
+    const total = { turns: h.usage.length, input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, api_equivalent_usd: 0 };
+    for (const u of h.usage) {
+      for (const k of ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]) total[k] += u[k];
+      total.api_equivalent_usd += u.api_equivalent_usd ?? 0;
+    }
+    return { total, last: h.usage.at(-1) ?? null };
+  }
+
+  /**
+   * Runs headless turns for a session, one at a time: the opening prompt (when given), then every batch of
+   * feedback the page sends. Feedback that arrives during a turn waits in the store for the next one. A failed
+   * turn puts its notes back, so nothing the reviewer wrote is lost.
+   */
+  async function runTurns(key, opening) {
+    const h = headless.get(key);
+    if (!h || h.running) return;
+    h.running = true;
+    agents.set(key, { agent: "claude", sessionId: h.sessionId, working: true });
+    broadcastPresence(key, { force: true });
+    try {
+      let message = opening;
+      for (;;) {
+        let taken = null;
+        if (!message) {
+          taken = await store.takeFeedback(key);
+          if (taken.status !== "feedback") break;
+          message = feedbackMessage(taken);
+        }
+        agents.set(key, { agent: "claude", sessionId: h.sessionId, working: true });
+        broadcastPresence(key, { force: true });
+        let turn;
+        try {
+          const { token } = await readClaudeToken(stateDir, claudeTokenEnv);
+          turn = await runTurn({ claudePath: h.claudePath, sessionId: h.sessionId, resume: h.started, prompt: message, cwd: h.cwd, token });
+        } catch (e) {
+          if (taken) await store.queuePrompts(key, { prompts: taken.prompts, dom_snapshot: taken.dom_snapshot }, { restore: true }).catch(() => {});
+          log(`Claude turn failed: ${e.message}`);
+          broadcast(key, { type: "agent-error", code: e.code ?? "CLAUDE_FAILED", message: e.message });
+          if (!h.started) headless.delete(key); // the session never began: Connect Claude can try again
+          break;
+        } finally {
+          pendingLaunch.delete(key);
+        }
+        h.started = true;
+        h.usage.push(turn.usage);
+        if (turn.text) {
+          await store.appendAgentReply(key, turn.text);
+          await broadcastChat(key);
+        }
+        broadcast(key, { type: "usage", ...usageSummary(h) });
+        log(`Claude turn done: ${turn.usage.input_tokens + turn.usage.cache_read_input_tokens + turn.usage.cache_creation_input_tokens} in / ${turn.usage.output_tokens} out tokens`);
+        if (taken?.session_ended) break;
+        message = null;
+      }
+    } finally {
+      h.running = false;
+      if (headless.has(key)) agents.set(key, { agent: "claude", sessionId: h.sessionId, working: false });
+      else agents.delete(key);
+      broadcastPresence(key, { force: true });
+      notifyHome();
+    }
+  }
+
   const agents = new Map(); // key -> { agent, sessionId, working }: the last poller, for the panel's status line
   const pendingLaunch = new Map(); // key -> launched-at ms: one launch at a time per session
   const graces = new Map(); // key -> { until, timer }: a poll just ended; the user still sees "connected"
@@ -241,7 +338,8 @@ export function createServer({
   // `cycling`: no poll listens right now, but one ended moments ago (a routine reconnect); the UI shows it as connected.
   function presence(key) {
     const a = agents.get(key);
-    const live = Boolean(activePolls.get(key)?.listening);
+    const h = headless.get(key);
+    const live = Boolean(activePolls.get(key)?.listening) || Boolean(h && !h.running); // a headless session waits for feedback without polling
     const cycling = !live && !a?.working && inGrace(key);
     return {
       type: "presence",
@@ -480,51 +578,21 @@ export function createServer({
     if (req.method !== "GET" && req.method !== "HEAD") return false;
     return req.path === "/health" || req.path === "/auth" || publicPaths.has(req.path) || req.path.startsWith("/artifact/");
   }
-  const AUTH_MESSAGE = "This see server needs its token. A 3.x see cannot talk to it: upgrade see-plan. In a browser, run `see url` in a terminal to get a sign-in link.";
+  const AUTH_MESSAGE = "This My AI Manager server needs its token. The `see` command sends it for you; in a browser, run `see url` in a terminal to get a sign-in link.";
 
   /**
-   * The page a browser without a cookie gets. Left: the most recent session, by file name only (never the
-   * folder path), with whether Claude is connected; it refreshes every 5 s. Right: how to sign in.
+   * The page a browser without a cookie gets. It shows nothing about sessions (file names, stages, whether
+   * Claude is connected): that waits until the browser has signed in.
    */
-  async function recentSessionSummary() {
-    try {
-      const all = (await store.listSessions()).map(sessionSummary);
-      all.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
-      return all[0] ?? null;
-    } catch {
-      return null;
-    }
-  }
-
-  function unauthorizedPage(recent = null) {
-    const agent = recent?.agent;
-    const state = agent === "working" ? ["working", "Claude is working"] : agent ? ["on", "Claude is connected"] : ["off", "Claude is not connected"];
-    const name = recent ? escapeHtml(String(recent.file ?? "").split(/[\\/]/).pop() || "session") : "";
-    const stage = recent?.stage ? escapeHtml(recent.stage) : "";
-    const left = recent
-      ? `<h2>Most recent session</h2><p class="file">${name}</p><p class="meta">${stage ? `${stage} stage · ` : ""}${escapeHtml(recent.status === "ended" ? (recent.ended_by === "approved" ? "approved" : "ended") : "open")}</p>
-<p class="agent ${state[0]}"><span class="dot" aria-hidden="true"></span>${state[1]}</p>`
-      : `<h2>Most recent session</h2><p class="meta">No sessions yet. Ask your agent to run <code>see &lt;file&gt;</code>.</p><p class="agent off"><span class="dot" aria-hidden="true"></span>Claude is not connected</p>`;
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="5"><title>Sign in to see-plan</title>
-<style>
-:root{color-scheme:light dark;--bg:#f6f3ee;--surface:#fffdf9;--text:#2b2620;--muted:#776d60;--border:#e2d9cb;--grad:linear-gradient(100deg,#7c4dff,#3b82f6 55%,#14b8a6)}
-@media(prefers-color-scheme:dark){:root{--bg:#181614;--surface:#1f1c19;--text:#ece6dc;--muted:#a69c8e;--border:#3a342d}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-header{padding:16px 24px;background:var(--grad);color:#fff;font-weight:700;font-size:20px}
-main{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:24px;max-width:900px;margin:32px auto;padding:0 16px}
-section{padding:18px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
-h2{margin:0 0 10px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-.file{margin:0;font-weight:700;overflow-wrap:anywhere}.meta{margin:2px 0 12px;color:var(--muted);font-size:14px}
-.agent{display:flex;align-items:center;gap:8px;margin:0;font-weight:600}.dot{width:12px;height:12px;border-radius:50%;background:#8a8f98}
-.agent.on .dot{background:#22c55e;box-shadow:0 0 0 4px rgba(34,197,94,.25)}.agent.working .dot{background:#f59e0b;box-shadow:0 0 0 4px rgba(245,158,11,.25)}
-code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{padding-left:20px}
-@media(max-width:640px){main{grid-template-columns:1fr}}
-</style></head>
-<body><header>see-plan</header><main>
-<section aria-label="Most recent session">${left}</section>
-<section><h2>Sign in</h2><p>This browser is not signed in yet.</p><ol><li>In a terminal, run <code>see url</code>.</li><li>Open the link it prints in this browser.</li></ol>
-<p class="meta">A link works once and expires after a minute. Opening a review with <code>see &lt;file&gt;</code> signs you in too. You stay signed in for 30 days.</p></section>
-</main></body></html>`;
+  function unauthorizedPage() {
+    return statusPageHtml({
+      title: "Sign in to My AI Manager",
+      bodyHtml: `<h1>Sign in to My AI Manager</h1>
+<p>This browser is not signed in yet. My AI Manager only opens for browsers that have a sign-in link from your own terminal.</p>
+<ol><li>Open a terminal on this computer.</li><li>Run <code>see url</code>. It prints a sign-in link for this server.</li><li>Open that link in this browser.</li></ol>
+<p class="muted">A link works once and expires after a minute; run <code>see url</code> again for a new one. Opening a review with <code>see &lt;file&gt;</code> signs you in too. You stay signed in for 30 days.</p>
+<form method="get"><button type="submit">Reload</button></form>`,
+    });
   }
 
   // Host allowlist: blocks DNS rebinding.
@@ -547,7 +615,7 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
     const page = req.method === "GET" && !req.path.startsWith("/api/");
     if (page) {
       res.set("Cache-Control", "no-store");
-      return res.status(401).type("html").send(unauthorizedPage(await recentSessionSummary()));
+      return res.status(401).type("html").send(unauthorizedPage());
     }
     res.status(401).json(errorBody("AUTH_REQUIRED", AUTH_MESSAGE));
   });
@@ -570,7 +638,7 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
 
   // T4: the CLI (bearer only, not a cookie) asks for a single-use, 60 s login nonce...
   app.post("/api/auth/nonce", (req, res) => {
-    if (!hasBearer(req)) return res.status(401).json(errorBody("AUTH_REQUIRED", "Sign-in links are made by the see-plan CLI"));
+    if (!hasBearer(req)) return res.status(401).json(errorBody("AUTH_REQUIRED", "Sign-in links are made by the see command (see url)"));
     res.json({ nonce: nonces.issue(), expires_in_ms: nonceTtlMs });
   });
 
@@ -580,7 +648,7 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
     if (next === null) return res.status(400).json(errorBody("VALIDATION_ERROR", "next must be a same-origin path"));
     res.set("Cache-Control", "no-store");
     res.set("Referrer-Policy", "no-referrer");
-    if (!nonces.consume(req.query.t)) return res.status(401).type("html").send(unauthorizedPage(await recentSessionSummary()));
+    if (!nonces.consume(req.query.t)) return res.status(401).type("html").send(unauthorizedPage());
     res.set("Set-Cookie", cookieHeader(req, COOKIE_NAME, cookieValue, COOKIE_MAX_AGE_S));
     res.redirect(303, next);
   });
@@ -588,7 +656,7 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
   // `see logout` (bearer only): a new browser key, so every signed-in browser is signed out now.
   app.post("/api/auth/rotate", async (req, res, next) => {
     try {
-      if (!hasBearer(req)) return res.status(401).json(errorBody("AUTH_REQUIRED", "Only the see-plan CLI can sign out every browser"));
+      if (!hasBearer(req)) return res.status(401).json(errorBody("AUTH_REQUIRED", "Only the see command (see logout) can sign out every browser"));
       browserKey = rotateBrowserKey ? await rotateBrowserKey() : createToken();
       cookieValue = cookieValueFor(browserKey);
       log("browser key replaced: every browser is signed out");
@@ -620,7 +688,8 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
       res.append("Set-Cookie", cookieHeader(req, COOKIE_NAME, "", 0));
       res.append("Set-Cookie", cookieHeader(req, legacyCookieNameFor(boundPort), "", 0));
       res.set("Cache-Control", "no-store");
-      if (String(req.headers.accept ?? "").includes("application/json")) return res.json({ ok: true, signed_out: true, ended });
+      const message = `Signed out this browser and disconnected Claude${ended.length ? ` from ${ended.length} open session${ended.length === 1 ? "" : "s"}` : ""}. Other signed-in browsers stay signed in (use see logout to sign out every browser).`;
+      if (String(req.headers.accept ?? "").includes("application/json")) return res.json({ ok: true, signed_out: true, scope: "this_browser", claude_disconnected: true, ended, message });
       res.redirect(303, "/");
     } catch (e) {
       next(e);
@@ -686,8 +755,8 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
       const file = path.join(stateDir ?? os.tmpdir(), "welcome.html");
       await fs.promises.writeFile(
         file,
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Welcome to see-plan</title></head>' +
-          "<body><h1>Welcome to see-plan</h1><p>Claude is connected. Leave feedback on any part of this page, " +
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Welcome to My AI Manager</title></head>' +
+          "<body><h1>Welcome to My AI Manager</h1><p>Claude is connected. Leave feedback on any part of this page, " +
           "or create a feature from the dashboard.</p></body></html>",
       );
       const { session } = await openReviewSession(await canonicalFile(file), { reopen: true });
@@ -965,7 +1034,7 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
   app.post("/api/projects", async (req, res, next) => {
     try {
       if (isCrossSite(req) || !req.is("application/json")) {
-        return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Projects are registered by the see-plan CLI"));
+        return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Projects are registered by the see command"));
       }
       const dir = req.body?.dir;
       if (typeof dir !== "string" || !dir || dir.includes("\0") || dir.length > 4096 || !path.isAbsolute(dir)) {
@@ -1152,6 +1221,7 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
       const agentNear = Boolean(activePolls.get(key)?.listening) || inGrace(key);
       if (accepted > 0) {
         events.emit("feedback", key);
+        if (headless.has(key)) runTurns(key, null); // no poll: the next headless turn carries it
         log(`feedback sent: ${accepted} note(s)${end ? " and ended" : ""}`);
       }
       for (const p of prompts) {
@@ -1625,6 +1695,81 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
     }
   });
 
+  // Every Claude session on this computer, live: the server watches the transcripts and pushes each change.
+  app.get("/api/claude-events", (req, res) => {
+    if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
+    res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
+    res.flushHeaders?.();
+    res.write(`data: ${JSON.stringify({ type: "hello", watching: Boolean(watcher) })}\n\n`);
+    claudeListeners.add(res);
+    const ping = setInterval(() => res.write(": ping\n\n"), 25000); // keeps proxies from closing it; not a poll
+    ping.unref?.();
+    req.on("close", () => {
+      clearInterval(ping);
+      claudeListeners.delete(res);
+    });
+  });
+
+  // What a session has spent: the headless turns Connect Claude ran, and the whole transcript's tokens.
+  app.get("/api/:key/usage", async (req, res, next) => {
+    try {
+      if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
+      const session = await store.getSession(req.params.key);
+      if (!session) return res.status(404).json(errorBody("MISSING", `no session ${req.params.key}`));
+      const id = claudeLinks.get(req.params.key)?.claudeSessionId ?? session.claude_session_id;
+      const h = headless.get(req.params.key);
+      const file = id && isClaudeSessionId(id) ? (transcripts.get(id) ?? (await findTranscript(id, { claudeDir }))) : null;
+      res.json({
+        claude_session_id: id ?? null,
+        headless: h ? usageSummary(h) : null,
+        transcript: file && watcher ? await watcher.usage(id, file) : null,
+        billing: "With a subscription token (claude setup-token), turns count toward your Claude plan's usage limits; nothing is charged per token. api_equivalent_usd is what the same tokens would cost on the pay-as-you-go API.",
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // The Claude token (`claude setup-token`) for Connect Claude windows. Never sent back to the page: only set or none.
+  const tokenStatus = async () => {
+    const { token, source } = await readClaudeToken(stateDir, claudeTokenEnv);
+    return { token: token ? "set" : "none", ...(source ? { source } : {}) };
+  };
+  app.get("/api/claude-token", async (req, res, next) => {
+    try {
+      if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
+      res.json(await tokenStatus());
+    } catch (e) {
+      next(e);
+    }
+  });
+  app.put("/api/claude-token", async (req, res, next) => {
+    try {
+      if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
+      if (!req.is("application/json")) return res.status(415).json(errorBody("UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json"));
+      try {
+        await saveClaudeToken(stateDir, req.body?.token);
+      } catch (e) {
+        if (e.code === "VALIDATION_ERROR") return res.status(400).json(errorBody(e.code, e.message));
+        throw e;
+      }
+      log("Claude token saved");
+      res.json({ ok: true, ...(await tokenStatus()) });
+    } catch (e) {
+      next(e);
+    }
+  });
+  app.delete("/api/claude-token", async (req, res, next) => {
+    try {
+      if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
+      await clearClaudeToken(stateDir);
+      log("Claude token removed");
+      res.json({ ok: true, ...(await tokenStatus()) });
+    } catch (e) {
+      next(e);
+    }
+  });
+
   // findClaude caches its `where`/`which` lookup; the strategy follows the session's newest caller (H2, H3).
   app.get("/api/claude-status", async (req, res, next) => {
     try {
@@ -1663,6 +1808,9 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
       if (activePolls.get(key)?.listening) {
         return res.status(409).json(errorBody("LISTENER_ACTIVE", "An agent is already polling this session"));
       }
+      if (headless.get(key)) {
+        return res.status(409).json(errorBody("ALREADY_CONNECTED", "Claude is already connected to this session"));
+      }
       if (inGrace(key)) {
         return res.status(409).json(errorBody("AGENT_RECONNECTING", "The agent is reconnecting; it is still connected"));
       }
@@ -1679,49 +1827,28 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
         }
         sessionId = id;
       }
-      const launch = Date.now();
-      pendingLaunch.set(key, launch); // set before any await so a double click cannot start two windows
+      // Token only: no terminal window, no poll loop, no fallback to a local login.
+      const { token } = await readClaudeToken(stateDir, claudeTokenEnv);
+      if (!token) return res.status(409).json(errorBody("TOKEN_REQUIRED", "Save a Claude token first: run `claude setup-token` and paste the token in Connect Claude."));
+      const claudePath = await findClaudePath({ platform: process.platform }).catch(() => null);
+      if (!claudePath) return res.status(424).json(errorBody("CLAUDE_NOT_FOUND", "Could not find `claude` on PATH. Install Claude Code first."));
+      pendingLaunch.set(key, Date.now()); // set before any await below so a double click cannot start two runs
       const file = session.source_file ?? session.file;
-      let launched;
-      try {
-        launched = await launchClaude({
-          file,
-          cwd: await findRepoRoot(session.dir),
-          sessionId,
-          resume,
-          prompt: wf && session.stage
-            ? buildPrompt({
-              file,
-              feature: wf.name,
-              stage: session.stage,
-              instructions: stageInstructions(session.stage, {
-                requirements: wf.requirements_file,
-                plan: stageFile(wf, "plan"),
-                artifact: stageFile(wf, session.stage),
-              }),
-            })
-            : buildPrompt({ file, stage: session.stage }),
-          feature: wf?.name,
-          environment: environmentFor(key), // H2: where the newest see command for this session ran
-          config: launcherConfig,
-        });
-      } catch (e) {
-        if (pendingLaunch.get(key) === launch) pendingLaunch.delete(key);
-        const status = LAUNCH_ERROR_STATUS[e?.code];
-        if (!status) throw e;
-        return res.status(status).json(errorBody(e.code, e.message));
-      }
+      const prompt = buildHeadlessPrompt({
+        label: launchLabel({ file, feature: wf?.name, stage: session.stage }),
+        file,
+        stage: session.stage,
+        stageTitle: STAGE_TITLES[session.stage],
+        instructions: wf && session.stage
+          ? stageInstructions(session.stage, { requirements: wf.requirements_file, plan: stageFile(wf, "plan"), artifact: stageFile(wf, session.stage) })
+          : undefined,
+      });
       if (!resume) await linkClaudeSession(key, sessionId);
       if (wf && session.stage) await updateStage(store, wf.id, session.stage, { claude_session_id: sessionId });
-      const mode = launched?.mode ?? "powershell";
-      log(`Connect Claude launched: ${titleOf(session)} (${launched?.strategy ?? mode})`);
-      res.json({
-        ok: true, claude_session_id: sessionId, mode,
-        ...(launched?.strategy ? { strategy: launched.strategy } : {}),
-        ...(launched?.strategy_reasons ? { strategy_reasons: launched.strategy_reasons } : {}),
-        ...(launched?.tmux_window ? { tmux_window: launched.tmux_window } : {}),
-        ...(launched?.command ? { command: launched.command } : {}),
-      });
+      headless.set(key, { sessionId, claudePath, cwd: await findRepoRoot(session.dir), started: resume, running: false, usage: [] });
+      log(`Connect Claude (headless): ${titleOf(session)}`);
+      res.json({ ok: true, claude_session_id: sessionId, mode: "headless" });
+      runTurns(key, resume ? null : prompt);
     } catch (e) {
       next(e);
     }
@@ -2119,12 +2246,19 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
       if (!session) return res.status(404).json(errorBody("NOT_FOUND", "Unknown session"));
       res.set("X-Frame-Options", "DENY");
       res.set("Content-Security-Policy", "frame-ancestors 'none'");
-      if (!appBuilt()) return res.status(503).type("text/plain").send(APP_BUILD_HINT);
+      if (!appBuilt()) return sendNotBuilt(res);
       res.type("html").send(createAppHtml({ baseUrl, title: artifactTitle(session), errorLogFile: errorLogLabel }));
     } catch (e) {
       next(e);
     }
   });
+
+  /** 503 while the React bundle is missing: a small styled page (its own CSP: inline style, no script). */
+  function sendNotBuilt(res) {
+    res.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+    res.set("Cache-Control", "no-store");
+    res.status(503).type("html").send(appNotBuiltHtml());
+  }
 
   // The CLI help, for the Help page (the CLI prints it only for --help).
   app.get("/api/help", (req, res) => {
@@ -2151,15 +2285,33 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
   registerDataRoutes(app, { hub: data, refusedCrossSite, requireSameOrigin });
 
   // React pages (src/routes): one shell, rendered in the browser. SEC-6: same-origin only, no framing.
-  const APP_TITLES = { "/": "see-plan", "/claude": "Claude session logs", "/errors": "Error logs", "/notifications": "Notifications", "/help": "Help" };
+  const APP_TITLES = { "/": "My AI Manager", "/claude": "Claude session logs", "/errors": "Error logs", "/notifications": "Notifications", "/help": "Help", "/logs": "Claude session logs" };
   for (const [route, title] of Object.entries(APP_TITLES)) {
     app.get(route, (req, res) => {
       res.set("X-Frame-Options", "DENY");
       res.set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'");
-      if (!appBuilt()) return res.status(503).type("text/plain").send(APP_BUILD_HINT);
+      if (!appBuilt()) return sendNotBuilt(res);
       res.type("html").send(createAppHtml({ baseUrl, title, errorLogFile: errorLogLabel }));
     });
   }
+
+  // Artifact frames: sandboxed (opaque origin) and limited to this server. Plans run their own inline scripts
+  // and the bundled Mermaid/SDK (/vendor, /sdk.js); nothing loads from a CDN (the playbooks forbid it), and
+  // connect-src/img-src stop a page from sending what it shows to another host.
+  const frameCsp = (scriptSrc = "'self' 'unsafe-inline'") => [
+    "sandbox allow-scripts allow-forms allow-popups",
+    "frame-ancestors 'self'",
+    "default-src 'self'",
+    `script-src ${scriptSrc}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "media-src 'self' data: blob:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+  ].join("; ");
+  const FRAME_CSP = frameCsp();
 
   // T6: artifact frames are sandboxed (opaque origin, so maybe no cookie): their URL carries a capability instead.
   const capOk = (req) => SESSION_KEY.test(req.params.key) && safeEqual(String(req.params.cap ?? ""), capFor(token, req.params.key));
@@ -2175,7 +2327,7 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
       } catch {
         return res.status(404).json(errorBody("NOT_FOUND", "Artifact file missing"));
       }
-      res.set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups; frame-ancestors 'self'");
+      res.set("Content-Security-Policy", FRAME_CSP);
       res.set("Cache-Control", "no-cache");
       res.type("html").send(injectSdk(withMermaid(html), session.key, session.revision));
     } catch (e) {
@@ -2185,7 +2337,6 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
 
   // ---- M3: added outputs, under the same capability ----
 
-  const FRAME_CSP = "sandbox allow-scripts allow-forms allow-popups; frame-ancestors 'self'";
   async function outputFor(req, res) {
     if (!capOk(req)) {
       res.status(404).json(errorBody("NOT_FOUND", "Unknown artifact"));
@@ -2232,7 +2383,7 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
       if (found.output.kind !== "image") return res.status(404).json(errorBody("NOT_FOUND", "No such asset"));
       const stat = await fs.promises.stat(found.output.file).catch(() => null);
       if (!stat?.isFile() || stat.size > maxBytesFor("image")) return res.status(404).json(errorBody("NOT_FOUND", "No such asset"));
-      res.set("Content-Security-Policy", `${FRAME_CSP}; script-src 'none'`);
+      res.set("Content-Security-Policy", frameCsp("'none'"));
       res.set("Cache-Control", "no-cache");
       res.type(imageType(found.output.file)).send(await fs.promises.readFile(found.output.file));
     } catch (e) {
@@ -2268,7 +2419,7 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
       const real = await resolveArtifactAsset(session.dir, rel);
       const stat = real && (await fs.promises.stat(real).catch(() => null));
       if (!stat || !stat.isFile()) return res.status(404).json(errorBody("NOT_FOUND", "No such asset"));
-      res.set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups; frame-ancestors 'self'");
+      res.set("Content-Security-Policy", FRAME_CSP);
       res.set("Cache-Control", "no-cache");
       res.sendFile(real, { dotfiles: "allow" }, (err) => {
         if (err && !res.headersSent) next(err);
@@ -2290,10 +2441,14 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
   }
 
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
-    log(`error: ${err?.stack ?? err}`);
+    const id = crypto.randomBytes(4).toString("hex");
+    log(`error ${id}: ${redactSecrets(String(err?.stack ?? err))}`);
     if (res.headersSent) return;
-    const status = err?.status === 400 || err?.type === "entity.parse.failed" ? 400 : 500;
-    res.status(status).json(errorBody(status === 400 ? "BAD_REQUEST" : "INTERNAL", err?.message));
+    if (err?.type === "entity.parse.failed") return res.status(400).json(errorBody("BAD_REQUEST", "The request body is not valid JSON"));
+    if (err?.type === "entity.too.large") return res.status(413).json(errorBody("TOO_LARGE", "The request body is too large"));
+    if (err?.code === "VALIDATION_ERROR") return res.status(400).json(errorBody("VALIDATION_ERROR", err.message));
+    if (err?.status === 400) return res.status(400).json(errorBody("BAD_REQUEST", "Bad request"));
+    res.status(500).json({ error: { code: "INTERNAL", message: `Internal error (see server log, id ${id})`, id } });
   });
 
   function rejectUpgrade(socket, status, reason) {
@@ -2361,8 +2516,13 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
     });
     ws.send(JSON.stringify(presence(key)));
     ws.send(JSON.stringify({ type: "chat", chat: serializeChat(session.chat) }));
-    // Lets a (re)connecting client notice a reload it missed while disconnected.
-    ws.send(JSON.stringify({ type: "revision", revision: session.revision }));
+    // A full snapshot, so a (re)connecting client catches up on everything it missed while disconnected:
+    // the stage (and the one after it), every output with its revision, the main revision, and the end.
+    const stage = session.stage ?? null;
+    ws.send(JSON.stringify({ type: "stage", stage, source: session.stage_source ?? null, next_stage: stage ? nextStage(stage) ?? null : null, snapshot: true }));
+    ws.send(JSON.stringify({ type: "outputs", outputs: outputsView(session), snapshot: true }));
+    ws.send(JSON.stringify({ type: "revision", revision: session.revision ?? 0 }));
+    if (session.status === "ended") ws.send(JSON.stringify({ type: "ended", ended_by: session.ended_by ?? "user", snapshot: true }));
   }
 
   function pingAll() {
@@ -2396,6 +2556,7 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
         baseUrl = `http://127.0.0.1:${actual}`;
         pingTimer = setInterval(pingAll, PING_INTERVAL_MS);
         pingTimer.unref();
+        startWatcher();
         updateIdle();
         // The log is one JSON array rewritten on each write: past ~1MB it should move to JSONL.
         track(errors.ready().then(
@@ -2420,6 +2581,9 @@ code{background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}ol{paddi
     if (reason) log(`shutting down (${reason})`);
     setImmediate(() => events.emit("closing")); // cmdServer starts its forced-exit timer on this
     closing = (async () => {
+      watcher?.stop();
+      for (const r of claudeListeners) r.end();
+      claudeListeners.clear();
       clearInterval(pingTimer);
       clearIdle();
       for (const g of graces.values()) clearTimeout(g.timer);

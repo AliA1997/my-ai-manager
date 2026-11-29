@@ -15,7 +15,12 @@ function prim(v) {
 const isPrim = (v) => v === null || typeof v !== "object";
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
+/** Prose fields (next_step, message) print as written when they fit on one line: no doubled backslashes or escaped quotes. */
+const PROSE_KEYS = new Set(["next_step", "message", "warning"]);
+const proseOk = (s) => s !== "" && s === s.trim() && !/[\n\r\t]/.test(s) && !/^["[{-]/.test(s) && !/^(true|false|null|-?\d)/.test(s);
+
 function entry(key, v) {
+  if (typeof v === "string" && PROSE_KEYS.has(key) && proseOk(v)) return [`${key}: ${v}`];
   if (Array.isArray(v)) return arrayLines(key, v);
   if (isObj(v)) {
     const inner = objectLines(v);

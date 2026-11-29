@@ -212,7 +212,8 @@ test('the connect dialog cannot be closed, with or without earlier sessions', as
     try {
       const html = await renderRoute('/');
       assert.ok(html.includes('Connect your Claude agent') && !html.includes('Not now'));
-      assert.ok(html.includes('This opens Claude Code for you.'));
+      assert.ok(html.includes('No terminal window opens.'));
+      assert.ok(html.includes('claude setup-token') && html.includes('Claude token'), 'the token steps are in the dialog');
     } finally {
       stub.restore();
     }

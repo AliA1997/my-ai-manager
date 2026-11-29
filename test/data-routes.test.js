@@ -54,10 +54,15 @@ test("download-then-delete: the export deletes what it sent and notifies", async
   for (let i = 0; i < 3; i++) await errorStore.append(rec(i));
   assert.equal(hub.store("errors").count(), 3, "nothing is deleted before the download");
   assert.equal((await (await fetch(`${baseUrl}/api/data/notifications?filter=pending-download`)).json()).total, 1);
-  const res = await fetch(`${baseUrl}/api/data/errors/export`);
+  const old = await fetch(`${baseUrl}/api/data/errors/export`);
+  assert.equal(old.status, 405, "a GET never deletes");
+  assert.match((await old.json()).error.message, /POST/);
+  assert.equal(hub.store("errors").count(), 3);
+  assert.equal((await fetch(`${baseUrl}/api/data/errors/export`, { method: "POST" })).status, 403, "page origin required");
+  const res = await fetch(`${baseUrl}/api/data/errors/export`, { method: "POST", headers: { Origin: baseUrl } });
   assert.equal(JSON.parse(await res.text()).records.length, 3);
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(hub.store("errors").count(), 0);
   assert.equal((await (await fetch(`${baseUrl}/api/data/notifications?filter=deleted`)).json()).total, 1);
-  assert.equal((await fetch(`${baseUrl}/api/data/notifications/export`)).status, 404, "notifications are never exported or deleted");
+  assert.equal((await fetch(`${baseUrl}/api/data/notifications/export`, { method: "POST", headers: { Origin: baseUrl } })).status, 404, "notifications are never exported or deleted");
 });

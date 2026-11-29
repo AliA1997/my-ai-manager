@@ -1,17 +1,19 @@
 # see-plan installer for Windows.
 #   irm https://github.com/AliA1997/my-lavish/releases/latest/download/install.ps1 | iex
-# Downloads the latest release, checks it against SHA256SUMS, installs to ~\.see-plan\bin,
+# Downloads the latest release (or a pinned one: -Version 4.3.1, or $env:SEE_PLAN_VERSION = "4.3.1"), checks it against SHA256SUMS, installs to ~\.see-plan\bin,
 # and adds that folder to your user PATH. To also install the Claude Code skill, either run the
 # script with -InstallSkill, or set $env:SEE_PLAN_INSTALL_SKILL = "1" before the one-liner.
 param(
   [switch]$InstallSkill,
-  [string]$Version = "latest"
+  [string]$Version = $(if ($env:SEE_PLAN_VERSION) { $env:SEE_PLAN_VERSION } else { "latest" })
 )
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+# Release tags are v<semver>; accept 4.3.1 or v4.3.1.
+if ($Version -ne "latest" -and -not $Version.StartsWith("v")) { $Version = "v$Version" }
 $repo = "https://github.com/AliA1997/my-lavish/releases"
 $base = if ($Version -eq "latest") { "$repo/latest/download" } else { "$repo/download/$Version" }
 $asset = "see-plan-win-x64.zip"
@@ -20,7 +22,7 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("see-plan-" + [Guid]::NewGuid().ToS
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 
 try {
-  Write-Host "Downloading $asset ..."
+  Write-Host "Downloading $asset ($Version) ..."
   Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile (Join-Path $tmp $asset)
   Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile (Join-Path $tmp "SHA256SUMS")
 
@@ -60,6 +62,7 @@ try {
 
   $v = & (Join-Path $installDir "see.exe") --version
   Write-Host "see $v installed to $installDir (see-plan still works)."
+  Write-Host "Next: see --help"
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

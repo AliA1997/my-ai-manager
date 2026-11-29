@@ -1,0 +1,104 @@
+// Connect Claude, token only: each turn is one headless `claude -p` run, signed in with CLAUDE_CODE_OAUTH_TOKEN.
+// The first turn starts the conversation (--session-id), later turns continue it (--resume). Nothing polls:
+// the server runs a turn when feedback arrives, and the reply comes back when the run ends.
+import { spawn } from "node:child_process";
+import { isCmdShim } from "./claude-launcher.js";
+
+export const TURN_TIMEOUT_MS = 30 * 60 * 1000;
+const MAX_OUTPUT = 4 * 1024 * 1024;
+
+function headlessError(code, message) {
+  const e = new Error(message);
+  e.code = code;
+  return e;
+}
+
+/**
+ * The argv after `claude`. The prompt goes on stdin, never as an argument, so no shell ever reads it.
+ * acceptEdits: Claude may edit files in the repo; anything else it asks for (Bash, web) is denied, never bypassed.
+ */
+export function headlessArgs({ sessionId, resume }) {
+  return ["-p", "--output-format", "json", resume ? "--resume" : "--session-id", sessionId, "--permission-mode", "acceptEdits"];
+}
+
+/** Picks the cost and token numbers out of the `--output-format json` result. */
+export function turnUsage(result) {
+  const u = result?.usage ?? {};
+  return {
+    input_tokens: u.input_tokens ?? 0,
+    output_tokens: u.output_tokens ?? 0,
+    cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0,
+    cache_read_input_tokens: u.cache_read_input_tokens ?? 0,
+    // What the same tokens would cost on the pay-as-you-go API. With a subscription token (claude setup-token)
+    // nothing is charged per token: the turn counts toward the plan's usage limits instead.
+    api_equivalent_usd: typeof result?.total_cost_usd === "number" ? result.total_cost_usd : null,
+    duration_ms: result?.duration_ms ?? null,
+    num_turns: result?.num_turns ?? null,
+  };
+}
+
+/**
+ * Runs one turn. Resolves { text, session_id, usage } or rejects with TOKEN_REQUIRED, CLAUDE_FAILED or
+ * CLAUDE_TIMEOUT. `token` is required: Connect Claude never falls back to a local login.
+ */
+export function runHeadlessTurn({ claudePath, sessionId, resume = false, prompt, cwd, token, timeoutMs = TURN_TIMEOUT_MS }, { spawnFn = spawn, platform = process.platform } = {}) {
+  if (!token) return Promise.reject(headlessError("TOKEN_REQUIRED", "Save a Claude token first (run `claude setup-token`)."));
+  return new Promise((resolve, reject) => {
+    // claude.cmd needs a shell on Windows; every argument here is a fixed flag or a UUID, so that is safe.
+    const child = spawnFn(claudePath, headlessArgs({ sessionId, resume }), {
+      cwd,
+      env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token },
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+      ...(platform === "win32" && isCmdShim(claudePath) ? { shell: true } : {}),
+    });
+    let out = "";
+    let err = "";
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(headlessError("CLAUDE_TIMEOUT", `Claude did not finish within ${Math.round(timeoutMs / 60000)} minutes`));
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout.on("data", (d) => { if (out.length < MAX_OUTPUT) out += d; });
+    child.stderr.on("data", (d) => { if (err.length < 16384) err += d; });
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      reject(headlessError("CLAUDE_FAILED", `Could not start Claude: ${e.message}`));
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      let result = null;
+      try {
+        result = JSON.parse(out.trim().split("\n").pop() || "null");
+      } catch {
+        result = null;
+      }
+      if (code !== 0 || !result || result.is_error) {
+        const why = result?.result || err.trim().split("\n").pop() || `exit code ${code}`;
+        return reject(headlessError("CLAUDE_FAILED", /auth|login|token|401/i.test(why) ? `The Claude token was refused (${why}). Run \`claude setup-token\` again and save the new token.` : `Claude failed: ${why}`));
+      }
+      resolve({ text: String(result.result ?? ""), session_id: result.session_id ?? sessionId, usage: turnUsage(result) });
+    });
+    child.stdin.on("error", () => {}); // a child that exits early closes stdin
+    child.stdin.end(prompt);
+  });
+}
+
+/** The first message of a headless session: what the session is for and how feedback will arrive. */
+export function buildHeadlessPrompt({ label, file, stage, stageTitle, instructions }) {
+  return (
+    `${label} This is a My AI Manager ${stage ? `${stageTitle ?? stage} stage` : "review session"} for the file ${file}. ` +
+    (instructions ? `${instructions} ` : "") +
+    "Feedback from the reviewer arrives as later messages in this conversation; you do not need to poll for it. " +
+    "Do the work each message asks for, then end with a short summary for the reviewer. It is shown on the review page."
+  );
+}
+
+/** One message from the notes the page sent. */
+export function feedbackMessage({ prompts, session_ended }) {
+  const lines = prompts.map((p, i) => {
+    const where = p.output ? ` (output: ${typeof p.output === "string" ? p.output : JSON.stringify(p.output)})` : "";
+    return `${i + 1}. ${p.prompt}${where}`;
+  });
+  return `Feedback from the review page:\n${lines.join("\n")}${session_ended ? "\n\nThe reviewer ended the session: finish up and summarize." : ""}`;
+}

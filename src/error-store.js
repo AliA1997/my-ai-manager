@@ -33,14 +33,31 @@ export function recordId({ claude_session_id: sid, uuid, part }) {
 }
 
 /**
+ * The Pinecone namespace. PINECONE_NAMESPACE wins. Otherwise a custom data folder (MY_LAVISH_DATA_DIR, as in
+ * tests and side-by-side installs) gets its own namespace, errors-<8 hex of the folder path>, so it never writes
+ * into the team's records; the default data folder keeps the shared "errors" namespace.
+ * `shared` is true when other data folders can see these records.
+ */
+export function pineconeNamespace(env = process.env) {
+  const explicit = String(env.PINECONE_NAMESPACE ?? "").trim();
+  if (explicit) return { namespace: explicit, shared: true };
+  const dataDir = String(env.MY_LAVISH_DATA_DIR ?? "").trim();
+  if (dataDir) {
+    const tag = createHash("sha256").update(path.resolve(dataDir).toLowerCase()).digest("hex").slice(0, 8);
+    return { namespace: `${DEFAULT_NAMESPACE}-${tag}`, shared: false };
+  }
+  return { namespace: DEFAULT_NAMESPACE, shared: true };
+}
+
+/**
  * Reads the switch. Pinecone is used only when USE_PINECONE is "true" (any case) and a key is set,
  * from PINECONE_API_KEY or from the file named by PINECONE_API_KEY_FILE.
  * Returns { on, why, warn?, apiKey?, index, namespace }.
  */
 export function pineconeSettings(env = process.env) {
   const index = (env.PINECONE_INDEX || DEFAULT_INDEX).trim();
-  const namespace = (env.PINECONE_NAMESPACE || DEFAULT_NAMESPACE).trim();
-  const base = { index, namespace };
+  const { namespace, shared } = pineconeNamespace(env);
+  const base = { index, namespace, shared };
   if (String(env.USE_PINECONE ?? "").trim().toLowerCase() !== "true") {
     return { ...base, on: false, why: "USE_PINECONE is not true" };
   }
@@ -278,11 +295,12 @@ function pineconeFilter({ context, severity } = {}) {
 export class PineconeErrorStore {
   constructor({ client, index = DEFAULT_INDEX, namespace = DEFAULT_NAMESPACE, outboxFile = null, log = () => {},
     reporter = os.userInfo().username, appVersion = null, why = "", refreshMs = REFRESH_MS, freshMs = FRESH_MS,
-    pageSize = FETCH_PAGE, createIndex = true, now = () => Date.now() }) {
+    pageSize = FETCH_PAGE, createIndex = true, now = () => Date.now(), shared = true }) {
     this.kind = "pinecone";
     this.client = client;
     this.indexName = index;
     this.namespace = namespace;
+    this.shared = shared;
     this.where = `pinecone:${index}/${namespace}`;
     this.label = `Pinecone (index ${index}, namespace ${namespace})`;
     this.why = why;
@@ -565,7 +583,7 @@ export class PineconeErrorStore {
 
   async describe() {
     return {
-      kind: this.kind, where: this.where, why: this.why, index: this.indexName, namespace: this.namespace,
+      kind: this.kind, where: this.where, why: this.why, index: this.indexName, namespace: this.namespace, shared: this.shared,
       records: this.records.size, pending: this.pending(),
       last_refresh: this.lastRefresh ? new Date(this.lastRefresh).toISOString() : null,
       ...(this.lastError ? { last_error: this.lastError } : {}),
@@ -591,7 +609,7 @@ export async function createErrorStore({ hub, file = null, env = process.env, lo
     pc = new Pinecone({ apiKey: s.apiKey });
   }
   return new PineconeErrorStore({
-    client: pc, index: s.index, namespace: s.namespace, why: s.why, log, appVersion,
+    client: pc, index: s.index, namespace: s.namespace, shared: s.shared, why: s.why, log, appVersion,
     outboxFile: path.join(hub.dir, "pinecone-outbox.json"),
     reporter: env.SEE_PLAN_REPORTER || os.userInfo().username,
   });

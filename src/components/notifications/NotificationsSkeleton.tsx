@@ -7,7 +7,7 @@ export function NotificationsSkeleton() {
     <>
       <PageHeader title="Notifications" />
       <main>
-        <SkeletonRows label="Loading notifications" rows={5} />
+        <SkeletonRows label="Loading notifications and data settings…" rows={5} />
       </main>
     </>
   );

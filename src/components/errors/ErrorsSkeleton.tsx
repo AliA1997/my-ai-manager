@@ -7,7 +7,7 @@ export function ErrorsSkeleton() {
     <>
       <PageHeader title="Error logs" />
       <main>
-        <SkeletonRows label="Loading error logs" rows={6} />
+        <SkeletonRows label="Loading the error logs…" rows={6} />
       </main>
     </>
   );

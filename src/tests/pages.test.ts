@@ -172,7 +172,7 @@ test('notifications page: list, filter, unread button, download link and setting
     const html = await renderRoute('/notifications');
     assert.ok(html.includes('Notification list') && html.includes('role="search"'));
     assert.equal((html.match(/Mark as read/g) ?? []).length, 1, 'only unread rows offer it');
-    assert.ok(html.includes('href="/api/data/errors/export"'));
+    assert.ok(/Download (<!-- -->)?errors(<!-- -->)? and delete them/.test(html), 'download-then-delete is a confirmed button');
     assert.ok(html.includes('m &lt;i&gt;x&lt;/i&gt;'));
     assert.ok(html.includes('Delete this many at a time'), 'delete-oldest shows its count field');
     assert.ok(html.includes('value="100"') && html.includes('/data'));

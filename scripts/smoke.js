@@ -260,6 +260,10 @@ const env = {
   MY_LAVISH_NO_OPEN: "1",
   MY_LAVISH_SERVER_WINDOW: "hidden", // CI never opens windows (3.13)
   MY_LAVISH_ERROR_LOG: path.join(stateDir, "claude-errors", "error-log.json"),
+  // Errors live in the SQLite data folder; without this each run wrote into the repo's data/ and reruns saw duplicates.
+  MY_LAVISH_DATA_DIR: path.join(stateDir, "data"),
+  USE_PINECONE: "",
+  PINECONE_API_KEY: "",
   CLAUDE_CONFIG_DIR: claudeDir,
 };
 

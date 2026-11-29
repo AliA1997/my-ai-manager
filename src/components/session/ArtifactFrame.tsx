@@ -81,7 +81,9 @@ export const ArtifactFrame = memo(function ArtifactFrame() {
           role="status"
           className="flex items-center gap-3 border-b border-line bg-surface px-3 py-2 text-fg"
         >
-          <span>{revisionBarText(viewing, s.latestRevision)}</span>
+          <span>
+            {revisionBarText(viewing, s.latestRevision)} Notes are off until you go back to the latest.
+          </span>
           <button
             type="button"
             onClick={s.showLatest}

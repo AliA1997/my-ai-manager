@@ -29,6 +29,26 @@ export type LiveState = {
   workflow: WorkflowView | null;
   nextStage: NextStage | null;
   claudeSessionId: string | null;
+  /** Tokens the headless Claude turns used, pushed after each turn. */
+  usage: { total: TurnTotals; last: TurnTotals | null } | null;
+  /** The last headless turn failed: why, until the next turn succeeds. */
+  agentError: { code: string; message: string } | null;
+  /** The socket: 'lost' once it has been closed for a few seconds. `lastMessageAt` is the last update (ms). */
+  connection: LiveConnection;
+};
+
+export type TurnTotals = {
+  input_tokens: number;
+  output_tokens: number;
+  cache_creation_input_tokens: number;
+  cache_read_input_tokens: number;
+  api_equivalent_usd: number | null;
+  turns?: number;
+};
+
+export type LiveConnection = {
+  status: 'connecting' | 'open' | 'lost';
+  lastMessageAt: number | null;
 };
 
 export type LiveBase = { workflow: WorkflowView | null; baseUrl: string };
@@ -53,6 +73,9 @@ export const initialLive: LiveState = {
   workflow: null,
   nextStage: null,
   claudeSessionId: null,
+  usage: null,
+  agentError: null,
+  connection: { status: 'connecting', lastMessageAt: null },
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object';
@@ -76,6 +99,12 @@ function parseOutputs(raw: unknown): OutputInfo[] | null {
 export function applyEvent(prev: LiveState, msg: unknown, base: LiveBase): LiveState {
   if (!isRecord(msg)) return prev;
   switch (msg.type) {
+    case 'usage':
+      return isRecord(msg.total)
+        ? { ...prev, usage: { total: msg.total as TurnTotals, last: isRecord(msg.last) ? (msg.last as TurnTotals) : null }, agentError: null }
+        : prev;
+    case 'agent-error':
+      return { ...prev, agentError: { code: text(msg.code) ?? 'CLAUDE_FAILED', message: text(msg.message) ?? 'Claude failed' } };
     case 'chat':
       return Array.isArray(msg.chat) ? { ...prev, chat: msg.chat.filter(isRecord) } : prev;
     case 'presence':
@@ -92,10 +121,16 @@ export function applyEvent(prev: LiveState, msg: unknown, base: LiveBase): LiveS
     case 'outputs': {
       const list = parseOutputs(msg.outputs);
       if (!list) return prev;
-      const added = Array.isArray(msg.added)
+      // A connect snapshot (snapshot:true) is the server's whole state: nothing was "added" by it.
+      const added = msg.snapshot !== true && Array.isArray(msg.added)
         ? msg.added.filter((a): a is string => typeof a === 'string')
         : [];
-      return { ...prev, outputs: list, added };
+      // Each output's revision rides along. A snapshot is authoritative; a plain update never goes backwards.
+      const revisions = { ...prev.revisions };
+      for (const o of list) {
+        revisions[o.id] = msg.snapshot === true ? o.revision : Math.max(revisions[o.id] ?? 0, o.revision);
+      }
+      return { ...prev, outputs: list, added, revisions };
     }
     case 'reload':
     case 'revision': {
@@ -110,6 +145,7 @@ export function applyEvent(prev: LiveState, msg: unknown, base: LiveBase): LiveS
       };
     }
     case 'ended':
+      if (msg.snapshot === true && prev.ended) return prev; // already known: no second "ended" effect
       return { ...prev, ended: { by: text(msg.ended_by) ?? text(msg.by) } };
     case 'claude-session':
       return text(msg.id) ? { ...prev, claudeSessionId: text(msg.id) } : prev;
@@ -161,61 +197,110 @@ function nextStageOf(msg: Record<string, unknown>): NextStage {
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 5000];
 const CLOSE_GRACE_MS = 100; // a re-render swaps the listener: do not drop the socket for it
+/** A socket closed this long shows the "Lost connection" banner; a blip shorter than this shows nothing. */
+export const LOST_AFTER_MS = 3000;
 
 export type LiveStore = {
   subscribe: (listener: () => void) => () => void;
   get: () => LiveState;
   push: (msg: unknown) => void;
+  /** Reconnect now instead of waiting for the next scheduled attempt. */
+  retry: () => void;
 };
 
-/** `onEvent` sees every message after it is applied: the page uses it for what must happen once (tell the frame). */
+export type LiveHooks = {
+  /** Every message after it is applied: the page uses it for what must happen once (tell the frame). */
+  onEvent?: (msg: unknown, state: LiveState) => void;
+  /** The socket opened again after it had been closed: read the session again, messages may have been missed. */
+  onReconnect?: () => void;
+};
+
+/** Folds a socket open or close into the connection part of the state. */
+export function withConnection(prev: LiveState, change: Partial<LiveConnection>): LiveState {
+  const connection = { ...prev.connection, ...change };
+  if (
+    connection.status === prev.connection.status &&
+    connection.lastMessageAt === prev.connection.lastMessageAt
+  )
+    return prev;
+  return { ...prev, connection };
+}
+
 export function createLiveStore(
   key: string,
   base: LiveBase,
-  onEvent?: (msg: unknown, state: LiveState) => void,
+  hooks: LiveHooks | ((msg: unknown, state: LiveState) => void) = {},
 ): LiveStore {
+  const { onEvent, onReconnect } = typeof hooks === 'function' ? { onEvent: hooks, onReconnect: undefined } : hooks;
   let state = initialLive;
   let socket: WebSocket | null = null;
   let reconnect: ReturnType<typeof setTimeout> | null = null;
   let closing: ReturnType<typeof setTimeout> | null = null;
+  let lost: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
+  let wasClosed = false; // a socket closed after it had opened, or never opened: the next open is a reconnect
   const listeners = new Set<() => void>();
+
+  const set = (next: LiveState): void => {
+    if (next === state) return;
+    state = next;
+    for (const l of listeners) l();
+  };
 
   const push = (msg: unknown): void => {
     if (isRecord(msg) && msg.type === 'new-session') {
       window.location.reload();
       return;
     }
-    const next = applyEvent(state, msg, base);
-    if (next !== state) {
-      state = next;
-      for (const l of listeners) l();
-    }
+    set(applyEvent(state, msg, base));
     onEvent?.(msg, state);
+  };
+
+  const markLostLater = (): void => {
+    if (lost) return;
+    lost = setTimeout(() => {
+      lost = null;
+      if (state.connection.status !== 'open') set(withConnection(state, { status: 'lost' }));
+    }, LOST_AFTER_MS);
   };
 
   const connect = (): void => {
     reconnect = null;
     if (typeof WebSocket === 'undefined') return;
+    markLostLater();
+    let ws: WebSocket;
     try {
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      socket = new WebSocket(`${protocol}//${location.host}/events/${encodeURIComponent(key)}`);
+      ws = new WebSocket(`${protocol}//${location.host}/events/${encodeURIComponent(key)}`);
     } catch {
+      wasClosed = true;
       return schedule();
     }
-    socket.addEventListener('open', () => {
+    socket = ws;
+    ws.addEventListener('open', () => {
       attempt = 0;
+      if (lost) clearTimeout(lost);
+      lost = null;
+      set(withConnection(state, { status: 'open', lastMessageAt: Date.now() }));
+      if (wasClosed) onReconnect?.();
+      wasClosed = false;
     });
-    socket.addEventListener('message', (event: MessageEvent) => {
+    ws.addEventListener('message', (event: MessageEvent) => {
+      set(withConnection(state, { lastMessageAt: Date.now() }));
       try {
         push(JSON.parse(String(event.data)));
       } catch {
         // not JSON: ignore it
       }
     });
-    socket.addEventListener('close', () => {
+    ws.addEventListener('close', () => {
+      if (socket !== ws) return; // an old socket, replaced by a retry
       socket = null;
-      if (listeners.size > 0) schedule();
+      wasClosed = true;
+      if (listeners.size === 0) return;
+      if (state.connection.status === 'open') set(withConnection(state, { status: 'connecting' }));
+      markLostLater();
+      schedule();
     });
   };
 
@@ -238,13 +323,23 @@ export function createLiveStore(
           closing = null;
           if (listeners.size > 0) return;
           if (reconnect) clearTimeout(reconnect);
+          if (lost) clearTimeout(lost);
           reconnect = null;
-          socket?.close();
+          lost = null;
+          const ws = socket;
           socket = null;
+          ws?.close();
         }, CLOSE_GRACE_MS);
       };
     },
     get: () => state,
     push,
+    retry() {
+      if (socket && socket.readyState <= 1) return; // connecting or open already
+      if (reconnect) clearTimeout(reconnect);
+      reconnect = null;
+      attempt = 0;
+      connect();
+    },
   };
 }

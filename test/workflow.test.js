@@ -20,7 +20,9 @@ async function setup(t, opts = {}) {
   const launches = [];
   const make = () => createServer({
     store: new SessionStore(stateDir), stateDir, port: 0, version: "0.2.0", presenceGraceMs: 0,
-    launchClaude: async (args) => { launches.push(args); return { mode: "powershell" }; },
+    claudeTokenEnv: { CLAUDE_CODE_OAUTH_TOKEN: "tok" },
+    findClaudePath: async () => "claude",
+    runTurn: async (args) => { launches.push(args); return { text: "", usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, api_equivalent_usd: null } }; },
     ...opts,
   });
   let srv = make();
@@ -149,7 +151,7 @@ test("stage labels: the panel sets human, the CLI sets flag, chat text infers", 
   const { sock, waitFor } = await ws(c.port, `/events/${key}`);
   t.after(() => sock.terminate());
   await c.post(`/api/${key}/prompts`, { prompts: [note("this is the interrogation", "chat")] }, { page: true });
-  const inferred = await waitFor((m) => m.type === "stage");
+  const inferred = await waitFor((m) => m.type === "stage" && !m.snapshot);
   assert.deepEqual([inferred.stage, inferred.source], ["interrogation", "text"]);
   const human = await (await c.post(`/api/${key}/stage`, { stage: "plan" }, { page: true })).json();
   assert.deepEqual([human.stage, human.stage_source], ["plan", "human"]);
@@ -250,10 +252,10 @@ test("the four-stage workflow: gating, approve advances, verification can send b
   // Connect Claude for the Plan stage: a labeled, stage-specific prompt.
   const planKey = created.key;
   const launched = await (await c.post(`/api/${planKey}/connect-claude`, {})).json();
+  for (let i = 0; i < 100 && !c.launches.length; i++) await new Promise((r) => setTimeout(r, 10));
   const prompt = c.launches[0].prompt;
   assert.ok(prompt.startsWith("[see · auth · Plan] "), prompt);
   assert.match(prompt, /auth\.requirements\.md/);
-  assert.match(prompt, /--stage plan/);
   assert.match(prompt, /Do not start the next stage yourself/);
   assert.equal((await c.get(`/api/workflows/${wf.id}`)).workflow.stages.plan.claude_session_id, launched.claude_session_id);
 
@@ -292,7 +294,9 @@ test("the four-stage workflow: gating, approve advances, verification can send b
   assert.equal(skipped.workflow.stages.interrogation.status, "skipped");
   void interKey;
   const implKey = skipped.next_key;
+  const before = c.launches.length;
   await (await c.post(`/api/${implKey}/connect-claude`, {})).json();
+  for (let i = 0; i < 100 && c.launches.length === before; i++) await new Promise((r) => setTimeout(r, 10));
   assert.ok(c.launches.at(-1).prompt.startsWith("[see · auth · Implementation] "));
   assert.match(c.launches.at(-1).prompt, /auth\.progress\.html/);
 

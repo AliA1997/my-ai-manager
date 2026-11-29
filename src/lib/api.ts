@@ -25,8 +25,8 @@ export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> 
   return readJson<T>(await fetch(url, { signal }));
 }
 
-/** POST or PUT a JSON body. */
-export async function sendJson<T>(url: string, method: 'POST' | 'PUT', body: unknown): Promise<T> {
+/** POST, PUT or DELETE with a JSON body. */
+export async function sendJson<T>(url: string, method: 'POST' | 'PUT' | 'DELETE', body: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
     headers: { 'content-type': 'application/json' },

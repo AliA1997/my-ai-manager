@@ -108,7 +108,6 @@ export const dataConfigQuery = () =>
     queryFn: ({ signal }) => getJson<DataConfig>('/api/data/config', signal),
   });
 
-const LOG_POLL_MS = 2000;
 
 /** True when the reader is within 120 px of the bottom. Measured before the next entries render. */
 function nearBottom(): boolean {
@@ -135,7 +134,7 @@ export const logQuery = (id: string) =>
       );
       return mergeLog(prev ?? emptyLog(id), body, nearBottom());
     },
-    refetchInterval: LOG_POLL_MS,
+    // no polling: useClaudeEvents refreshes it when the transcript changes
     staleTime: 0,
     gcTime: 60_000,
   });
@@ -169,7 +168,7 @@ function panelNearBottom(): boolean {
 
 export const sessionLogKey = (key: string, claudeId: string) => ['session-log', key, claudeId] as const;
 
-/** The transcript of the Claude session attached to this review, polled like the /claude page does. */
+/** The transcript of the Claude session attached to this review, refreshed when the server says it changed. */
 export const sessionLogQuery = (key: string, claudeId: string) =>
   queryOptions({
     queryKey: sessionLogKey(key, claudeId),
@@ -182,7 +181,7 @@ export const sessionLogQuery = (key: string, claudeId: string) =>
       );
       return mergeLog(prev ?? emptyLog(claudeId), body, panelNearBottom());
     },
-    refetchInterval: LOG_POLL_MS, // paused while the page is hidden
+    // no polling: useClaudeEvents refreshes it when the transcript changes
     staleTime: 0,
     gcTime: 60_000,
   });
@@ -208,5 +207,22 @@ export const helpQuery = () =>
   queryOptions({
     queryKey: ['help'],
     queryFn: ({ signal }) => getJson<{ version: string; usage: string }>('/api/help', signal),
+    staleTime: Infinity,
+  });
+
+export type TokenCounts = { input_tokens: number; output_tokens: number; cache_creation_input_tokens: number; cache_read_input_tokens: number };
+export type TurnUsage = TokenCounts & { api_equivalent_usd: number | null; duration_ms: number | null; num_turns: number | null };
+export type SessionUsage = {
+  claude_session_id: string | null;
+  headless: { total: TokenCounts & { turns: number; api_equivalent_usd: number }; last: TurnUsage | null } | null;
+  transcript: (TokenCounts & { turns: number }) | null;
+  billing: string;
+};
+
+/** What this review's Claude session has spent. Refreshed by transcript changes and the session socket. */
+export const usageQuery = (key: string) =>
+  queryOptions({
+    queryKey: ['usage', key],
+    queryFn: ({ signal }) => getJson<SessionUsage>(`/api/${encodeURIComponent(key)}/usage`, signal),
     staleTime: Infinity,
   });

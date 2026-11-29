@@ -2,7 +2,7 @@ import { memo, useState } from 'react';
 import { STAGE_TITLES } from '../../lib/home';
 import { isInferred, isStage, timeAgo } from '../../lib/session';
 import { useDocumentEvent } from '../../lib/subscribe';
-import { STAGES } from '../../lib/types';
+import { STAGES, type Stage } from '../../lib/types';
 import type { Revision } from '../../routes/session';
 import { useSessionContext } from './useSession';
 
@@ -58,7 +58,7 @@ function RevisionMenu() {
           className="absolute right-0 z-10 mt-1 flex w-56 flex-col rounded-md border border-line bg-surface p-1 shadow-lg"
         >
           {failed ? <span className="p-2 text-muted">Could not load revisions.</span> : null}
-          {!failed && list === null ? <span className="p-2 text-muted">Loading…</span> : null}
+          {!failed && list === null ? <span className="p-2 text-muted">Loading earlier revisions…</span> : null}
           {list?.length === 0 ? <span className="p-2 text-muted">No earlier revisions yet.</span> : null}
           {list?.map((r) => (
             <button
@@ -82,12 +82,47 @@ function RevisionMenu() {
 export const PanelHeader = memo(function PanelHeader() {
   const s = useSessionContext();
   const inferred = isInferred(s.stage, s.stageSource);
+  const [stageNote, setStageNote] = useState<{ text: string; error: boolean } | null>(null);
+  const feature = s.workflow?.name ?? '';
+  const changeStage = async (next: Stage | null): Promise<void> => {
+    setStageNote({ text: 'Saving…', error: false });
+    const error = await s.setStage(next);
+    setStageNote(
+      error
+        ? { text: `Stage not changed: ${error}`, error: true }
+        : { text: `Stage set to ${next ? STAGE_TITLES[next] : 'none'}.`, error: false },
+    );
+  };
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2">
-      <a href="/" className={linkButton}>
-        ← All sessions
-      </a>
-      <span className="flex items-center gap-2">
+      <nav aria-label="Breadcrumb" className="w-full">
+        <ol className="m-0 flex list-none flex-wrap items-center gap-1 p-0 text-sm">
+          <li>
+            <a href="/" className={linkButton}>
+              ← Dashboard
+            </a>
+          </li>
+          {feature ? (
+            <>
+              <li aria-hidden="true" className="text-muted">
+                ›
+              </li>
+              <li className="text-fg">{feature}</li>
+              {s.stage ? (
+                <>
+                  <li aria-hidden="true" className="text-muted">
+                    ›
+                  </li>
+                  <li aria-current="page" className="text-fg">
+                    {STAGE_TITLES[s.stage]}
+                  </li>
+                </>
+              ) : null}
+            </>
+          ) : null}
+        </ol>
+      </nav>
+      <span className="flex flex-wrap items-center gap-2">
         <label htmlFor="stage-select" className="sr-only">
           Stage
         </label>
@@ -96,7 +131,8 @@ export const PanelHeader = memo(function PanelHeader() {
           value={s.stage ?? ''}
           disabled={s.ended}
           title="What stage is this session?"
-          onChange={(e) => void s.setStage(isStage(e.target.value) ? e.target.value : null)}
+          aria-describedby="stage-note"
+          onChange={(e) => void changeStage(isStage(e.target.value) ? e.target.value : null)}
           className={field}
         >
           <option value="">No stage</option>
@@ -109,11 +145,18 @@ export const PanelHeader = memo(function PanelHeader() {
         {inferred ? (
           <span className="text-muted">
             (inferred){' '}
-            <button type="button" onClick={() => void s.setStage(s.stage)} className={linkButton}>
+            <button type="button" onClick={() => void changeStage(s.stage)} className={linkButton}>
               Confirm
             </button>
           </span>
         ) : null}
+        <span
+          id="stage-note"
+          role="status"
+          className={`text-sm ${stageNote?.error ? 'text-danger' : 'text-muted'}`}
+        >
+          {stageNote?.text ?? ''}
+        </span>
       </span>
       <RevisionMenu />
     </header>
