@@ -1,11 +1,12 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { createRoute, lazyRouteComponent } from '@tanstack/react-router';
+import { createRoute, lazyRouteComponent, Link } from '@tanstack/react-router';
+import { linkClass } from '../components/shared/PageHeader';
 import { SessionSkeleton } from '../components/session/SessionSkeleton';
 import { sendJson } from '../lib/api';
 import { claudeStatusQuery, sessionPageQuery } from '../lib/queries';
 import { isStage, SESSION_KEY, type ChatEntry, type QueuedPrompt } from '../lib/session';
 import type { Stage } from '../lib/types';
-import { rootRoute } from './__root';
+import { ProblemPage, rootRoute } from './__root';
 
 const isClaudeSession = (id: string): boolean =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
@@ -145,6 +146,25 @@ export async function action(input: SessionAction): Promise<SessionResult> {
   }
 }
 
+/** A session that is gone (archived, removed, or a bad link) gets a page that says so, inside the normal header. */
+export function SessionError({ error }: { error: unknown }) {
+  const message = error instanceof Error ? error.message : '';
+  return (
+    <ProblemPage title="Session not found or archived">
+      <p>
+        This review session does not exist any more. It may have been archived from the dashboard, or the link
+        is wrong.
+      </p>
+      {message ? <p className="text-muted">Details: {message}</p> : null}
+      <p>
+        <Link to="/" className={linkClass}>
+          Back to the Dashboard
+        </Link>
+      </p>
+    </ProblemPage>
+  );
+}
+
 export const sessionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/session/$key',
@@ -156,5 +176,6 @@ export const sessionRoute = createRoute({
   },
   loader: ({ context, params }) => loader(context.queryClient, params.key),
   pendingComponent: SessionSkeleton, // UX-1
+  errorComponent: SessionError,
   component: lazyRouteComponent(() => import('../components/session/SessionPage'), 'SessionPage'), // PERF-3
 });

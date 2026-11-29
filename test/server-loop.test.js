@@ -513,55 +513,6 @@ function fakeLauncher() {
   return { calls, launchClaude: async (args) => { calls.push(args); } };
 }
 
-test("connect-claude launches and records the id", async (t) => {
-  const fake = fakeLauncher();
-  const { key, port, baseUrl, postJson, file, art } = await setup(t, { launchClaude: fake.launchClaude });
-  const { ws, waitFor } = await connectWs(port, key);
-  t.after(() => ws.terminate());
-  const res = await postJson(`/api/${key}/connect-claude`, {});
-  assert.equal(res.status, 200);
-  const body = await res.json();
-  assert.match(body.claude_session_id, UUID);
-  assert.equal(fake.calls.length, 1);
-  assert.equal(fake.calls[0].file, await fs.promises.realpath(file));
-  assert.equal(fake.calls[0].sessionId, body.claude_session_id);
-  assert.equal(path.resolve(fake.calls[0].cwd).startsWith(path.resolve(await fs.promises.realpath(art)).slice(0, 3)), true);
-  const msg = await waitFor((m) => m.type === "claude-session");
-  assert.equal(msg.id, body.claude_session_id);
-  const page = await (await fetch(`${baseUrl}/api/${key}/page`)).text();
-  assert.ok(page.includes(body.claude_session_id));
-});
-
-test("connect-claude names the md for markdown sessions", async (t) => {
-  const fake = fakeLauncher();
-  const { art, baseUrl, postJson } = await setup(t, { launchClaude: fake.launchClaude });
-  const md = path.join(art, "plan.md");
-  const html = path.join(art, "plan.html");
-  await fs.promises.writeFile(md, "# Plan");
-  await fs.promises.writeFile(html, "<html><body>plan</body></html>");
-  const opened = await postJson("/api/sessions", { file: html, source_file: md });
-  const { key } = await opened.json();
-  const res = await postJson(`/api/${key}/connect-claude`, {}, { Origin: baseUrl });
-  assert.equal(res.status, 200);
-  assert.equal(fake.calls[0].file, await fs.promises.realpath(md));
-});
-
-test("second connect within 60s is refused for the same session only", async (t) => {
-  const fake = fakeLauncher();
-  const { art, key, postJson } = await setup(t, { launchClaude: fake.launchClaude });
-  const other = path.join(art, "b.html");
-  await fs.promises.writeFile(other, "<html></html>");
-  const otherKey = (await (await postJson("/api/sessions", { file: other })).json()).key;
-  const [first, same] = await Promise.all([
-    postJson(`/api/${key}/connect-claude`, {}),
-    postJson(`/api/${key}/connect-claude`, {}),
-  ]);
-  assert.deepEqual([first.status, same.status].sort(), [200, 409]);
-  const diff = await postJson(`/api/${otherKey}/connect-claude`, {});
-  assert.equal(diff.status, 200, "launch cooldown is per session");
-  assert.equal(fake.calls.length, 2);
-});
-
 test("connect-claude refuses while a poll listens", async (t) => {
   const fake = fakeLauncher();
   const { key, poll, postJson, port } = await setup(t, { launchClaude: fake.launchClaude });
@@ -583,17 +534,6 @@ test("connect-claude needs json", async (t) => {
   const res = await fetch(`${baseUrl}/api/${key}/connect-claude`, { method: "POST", headers: { "content-type": "text/plain" }, body: "x" });
   assert.equal(res.status, 415);
   assert.equal(fake.calls.length, 0);
-});
-
-test("connect-claude maps launcher failures", async (t) => {
-  const { key, postJson } = await setup(t, {
-    launchClaude: async () => { throw Object.assign(new Error("nope"), { code: "CLAUDE_NOT_FOUND" }); },
-  });
-  const res = await postJson(`/api/${key}/connect-claude`, {});
-  assert.equal(res.status, 424);
-  assert.equal((await res.json()).error.code, "CLAUDE_NOT_FOUND");
-  const again = await postJson(`/api/${key}/connect-claude`, {});
-  assert.equal(again.status, 424, "a failed launch does not block a retry");
 });
 
 const CLAUDE_ID = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
@@ -997,32 +937,91 @@ test("claude-status reports how Connect Claude would launch", async (t) => {
   assert.equal((await fetch(`${baseUrl}/api/claude-status`, { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
 });
 
-test("connect-claude returns copy mode and the launch prompt carries the label", async (t) => {
-  const calls = [];
-  const { key, postJson, baseUrl } = await setup(t, {
-    launchClaude: async (args) => { calls.push(args); return { mode: "copy", command: "cd x && claude" }; },
-  });
-  const body = await (await postJson(`/api/${key}/connect-claude`, {})).json();
-  assert.deepEqual([body.mode, body.command], ["copy", "cd x && claude"]);
-  assert.ok(calls[0].prompt.startsWith("[see · a · Review]"));
-  assert.match(calls[0].prompt, /1:50/);
-  assert.equal((await postJson(`/api/${key}/connect-claude`, {})).status, 409, "cooldown");
-  assert.equal((await postJson(`/api/${key}/connect-cancel`, {})).status, 403, "cancel needs the page origin");
-  assert.equal((await postJson(`/api/${key}/connect-cancel`, {}, { Origin: baseUrl })).status, 200);
-  assert.equal((await postJson(`/api/${key}/connect-claude`, {})).status, 200, "cancel clears the cooldown");
+test("the claude-token API is gone", async (t) => {
+  const { baseUrl } = await setup(t);
+  assert.equal((await fetch(`${baseUrl}/api/claude-token`)).status, 404);
 });
 
-test("connect-claude resume reuses a session that has a transcript", async (t) => {
+// Headless Connect Claude: a fake runTurn stands in for `claude -p`.
+function headlessOpts({ fail = null } = {}) {
+  const calls = [];
+  let release = null;
+  const opts = {
+    findClaudePath: async () => "claude",
+    runTurn: async (args) => {
+      calls.push(args);
+      if (fail) throw Object.assign(new Error(fail), { code: "CLAUDE_FAILED" });
+      if (calls.length === 2 && opts.holdSecond) await new Promise((r) => (release = r));
+      return { text: `reply ${calls.length}`, usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 100, api_equivalent_usd: 0.01, duration_ms: 1, num_turns: 1 } };
+    },
+  };
+  return { opts, calls, release: () => release?.() };
+}
+const until = async (check) => { for (let i = 0; i < 200 && !(await check()); i++) await new Promise((r) => setTimeout(r, 10)); };
+
+test("connect-claude needs no token: it runs with the local login", async (t) => {
+  const h = headlessOpts();
+  const { key, postJson } = await setup(t, h.opts);
+  const res = await postJson(`/api/${key}/connect-claude`, {});
+  assert.equal(res.status, 200);
+  await until(() => h.calls.length === 1);
+  assert.equal(h.calls.length, 1);
+});
+
+test("connect-claude starts a headless session; feedback runs the next turn with no poll", async (t) => {
+  const h = headlessOpts();
+  const { key, port, baseUrl, postJson, postPrompts, file } = await setup(t, h.opts);
+  const { ws, waitFor } = await connectWs(port, key);
+  t.after(() => ws.terminate());
+  const body = await (await postJson(`/api/${key}/connect-claude`, {})).json();
+  assert.equal(body.mode, "headless");
+  assert.match(body.claude_session_id, UUID);
+  await until(() => h.calls.length === 1);
+  const first = h.calls[0];
+  assert.deepEqual([first.sessionId, first.resume, "token" in first], [body.claude_session_id, false, false]);
+  assert.ok(first.prompt.includes(await fs.promises.realpath(file)));
+  assert.ok(!/see poll/.test(first.prompt), "the headless prompt never asks Claude to poll");
+  await waitFor((m) => m.type === "usage" && m.total.turns === 1);
+  await waitFor((m) => m.type === "presence" && m.listening === true && m.working === false);
+  assert.equal((await postJson(`/api/${key}/connect-claude`, {})).status, 409, "already connected");
+
+  await postPrompts(key, { prompts: [note("make the title bigger")] });
+  await until(() => h.calls.length === 2);
+  assert.equal(h.calls[1].resume, true);
+  assert.match(h.calls[1].prompt, /make the title bigger/);
+  const usage = await waitFor((m) => m.type === "usage" && m.total.turns === 2);
+  assert.deepEqual([usage.total.input_tokens, usage.total.output_tokens, usage.total.cache_read_input_tokens], [20, 10, 200]);
+  assert.ok(Math.abs(usage.total.api_equivalent_usd - 0.02) < 1e-9);
+  const chat = await waitFor((m) => m.type === "chat" && m.chat.some((c) => c.role === "agent" && String(c.html).includes("reply 2")));
+  assert.ok(chat);
+  const summary = await (await fetch(`${baseUrl}/api/${key}/usage`)).json();
+  assert.equal(summary.headless.total.turns, 2);
+  assert.match(summary.billing, /usage limits/);
+});
+
+test("a failed turn puts the notes back and reports the error", async (t) => {
+  const h = headlessOpts({ fail: "Claude is not signed in" });
+  const { key, port, postJson } = await setup(t, h.opts);
+  const { ws, waitFor } = await connectWs(port, key);
+  t.after(() => ws.terminate());
+  await postJson(`/api/${key}/connect-claude`, {});
+  const err = await waitFor((m) => m.type === "agent-error");
+  assert.match(err.message, /not signed in/);
+  assert.equal((await postJson(`/api/${key}/connect-claude`, {})).status, 200, "a session that never started can be connected again");
+});
+
+test("connect-claude resume continues a session that has a transcript", async (t) => {
   const { claudeDir } = await claudeFixture(t);
-  const fake = fakeLauncher();
-  const { key, postJson, baseUrl } = await setup(t, { claudeDir, launchClaude: fake.launchClaude });
+  const h = headlessOpts();
+  const { key, postJson, postPrompts } = await setup(t, { claudeDir, ...h.opts });
   const none = await postJson(`/api/${key}/connect-claude`, { resume: true });
-  assert.equal(none.status, 409);
   assert.equal((await none.json()).error.code, "NOTHING_TO_RESUME");
   await postJson(`/api/${key}/claude-session`, { id: CLAUDE_ID });
-  assert.ok((await bootstrap(baseUrl, key)).can_resume);
   const res = await postJson(`/api/${key}/connect-claude`, { resume: true });
-  assert.equal(res.status, 200);
   assert.equal((await res.json()).claude_session_id, CLAUDE_ID);
-  assert.deepEqual([fake.calls[0].resume, fake.calls[0].sessionId], [true, CLAUDE_ID]);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(h.calls.length, 0, "resume sends no opening prompt");
+  await postPrompts(key, { prompts: [note("carry on")] });
+  await until(() => h.calls.length === 1);
+  assert.deepEqual([h.calls[0].sessionId, h.calls[0].resume], [CLAUDE_ID, true]);
 });

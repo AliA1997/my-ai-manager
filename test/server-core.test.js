@@ -111,7 +111,7 @@ test("artifact index.html is original plus sdk tag, sandboxed", async (t) => {
   const cap = capFor(tokenFor(new URL(baseUrl).port), key);
   const r = await fetch(`${baseUrl}/artifact/${key}/${cap}/index.html`);
   assert.equal(r.status, 200);
-  assert.equal(r.headers.get("content-security-policy"), "sandbox allow-scripts allow-forms allow-popups; frame-ancestors 'self'");
+  assert.match(r.headers.get("content-security-policy"), /^sandbox allow-scripts allow-forms allow-popups; frame-ancestors 'self'; .*connect-src 'self'/);
   const asset = await fetch(`${baseUrl}/artifact/${key}/${cap}/img/x.png`);
   assert.match(asset.headers.get("content-security-policy"), /^sandbox allow-scripts allow-forms allow-popups/);
   assert.match(asset.headers.get("content-security-policy"), /frame-ancestors 'self'/);

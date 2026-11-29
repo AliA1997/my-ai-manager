@@ -131,7 +131,7 @@ export const HOME_USAGE = [
   "see stage <file> [name]  read or set the stage label: plan, interrogation, implementation, verification, none",
   "see feature start <name> --requirements <file|->  start a four-stage feature (--dir, --with-claude)",
   "see feature status <name>  stages, current stage, next_step",
-  "see prune                remove sessions whose file is gone (--dry-run)",
+  "see prune                list sessions whose file is gone; --yes removes them (--dry-run only lists)",
   "see design               page design rules",
   "see playbook [id]        page recipes: plan, diagram, table, comparison, input, interrogation, progress, verification, multi",
   "see dashboard            open the dashboard: sessions, features, errors, plans and notifications",
@@ -140,8 +140,84 @@ export const HOME_USAGE = [
   "see errors similar <text>  past errors like <text>, best first: by meaning with Pinecone, else by shared words; needs USE_ERROR_SEARCH=true (--limit <n>, --context <plan|session>, --severity <name>)",
   "see errors store         where error records live: Pinecone when PINECONE_API_KEY is set and USE_PINECONE=true, else the local file; needs USE_ERROR_SEARCH=true",
   "see paths                every folder and file see uses (state, error log, logs, runtime) and why (--json)",
-  "see migrate              move the legacy ~/.my-lavish-axi and ~/claude-errors data to the platform standard (--dry-run)",
+  "see migrate              move data from the legacy state and ~/claude-errors folders to the platform standard (--dry-run)",
   "see stop                 stop the local server",
   "see logout               sign out every browser (a new browser key)",
-  "flags: --json, --no-open, --reopen, --with-claude, --agent, --stage <name>, --claude-session <id>, --timeout-ms <ms>, --agent-reply <text>, --agent-reply-file <file|->, --requirements <file|->, --dir <dir>, --limit <n>, --context <name>, --severity <name>, --dry-run, --version, --help",
+  "see url [file|dashboard|logs|errors]  print a one-time sign-in link for a page (works once, for a minute)",
+  "flags: --json, --no-open, --reopen, --with-claude, --agent, --stage <name>, --claude-session <id>, --timeout-ms <ms>, --agent-reply <text>, --agent-reply-file <file|->, --requirements <file|->, --dir <dir>, --limit <n>, --context <name>, --severity <name>, --dry-run, --yes, --version (-v, -V), --help (-h)",
+  "env: MY_LAVISH_PORT, MY_LAVISH_STATE_DIR, MY_LAVISH_DATA_DIR, MY_LAVISH_ERROR_LOG, MY_LAVISH_NO_OPEN, MY_LAVISH_SERVER_WINDOW, MY_LAVISH_IDLE_TIMEOUT_MS, MY_LAVISH_ALLOWED_HOSTS, MY_LAVISH_LAUNCHER, MY_LAVISH_TERMINAL, USE_ERROR_SEARCH, USE_PINECONE, PINECONE_API_KEY, PINECONE_INDEX, PINECONE_NAMESPACE",
 ].join("\n");
+
+/**
+ * One entry per command for the human help (`see --help`) and `see <cmd> --help`. `group` orders the help;
+ * `usage` is the line shown when the command is called the wrong way.
+ */
+export const COMMANDS = [
+  { name: "<file>", group: "Core loop", usage: "see <file.html|file.md> [--with-claude] [--stage <name>] [--reopen] [--no-open]", about: "open a plan in the browser for review" },
+  { name: "poll", group: "Core loop", usage: "see poll <file> [--agent-reply <text> | --agent-reply-file <file|->] [--timeout-ms <ms>] [--claude-session <id>] [--agent]", about: "wait for the human's feedback (agent polls return about every 1:50: run again)" },
+  { name: "reply", group: "Core loop", usage: "see reply <file> --agent-reply <text>", about: "post a chat reply without polling" },
+  { name: "end", group: "Core loop", usage: "see end <file>", about: "end the session" },
+  { name: "status", group: "Core loop", usage: "see status <file>", about: "read-only: status, stage, listening, queued notes" },
+  { name: "stage", group: "Core loop", usage: "see stage <file> [plan|interrogation|implementation|verification|none]", about: "read or set the stage label" },
+  { name: "open", group: "Multi-file", usage: "see open <file> <file...>", about: "one review with a tab per file (.html .md .mmd, images, .txt .log .json .csv)" },
+  { name: "add", group: "Multi-file", usage: "see add <primary> <file...>", about: "add outputs to a running review" },
+  { name: "remove", group: "Multi-file", usage: "see remove <primary> <output-id>", about: "take an output out of a review (its file is not changed)" },
+  { name: "feature", group: "Features", usage: "see feature start <name> --requirements <file|-> [--dir <dir>] [--with-claude]\nsee feature status <name>", about: "run a feature through Plan, Interrogation, Implementation, Verification" },
+  { name: "design", group: "Features", usage: "see design", about: "page design rules" },
+  { name: "playbook", group: "Features", usage: "see playbook [id]", about: "page recipes: plan, diagram, table, comparison, input, interrogation, progress, verification, multi" },
+  { name: "logs", group: "Errors", usage: "see logs [--no-open]", about: "open the newest Claude session's log" },
+  { name: "error-logs", group: "Errors", usage: "see error-logs [--dir <dir>] [--no-open]", about: "open the error log tabs for this project" },
+  { name: "errors", group: "Errors", usage: "see errors similar <text> [--limit <n>] [--context plan|session] [--severity <name>]\nsee errors store", about: "past errors like <text>, or where error records live (needs USE_ERROR_SEARCH=true)" },
+  { name: "paths", group: "Diagnostics", usage: "see paths", about: "every folder and file see uses, and why" },
+  { name: "url", group: "Diagnostics", usage: "see url [file|dashboard|logs|errors]", about: "print a one-time sign-in link (works once, for a minute)" },
+  { name: "migrate", group: "Diagnostics", usage: "see migrate [--dry-run]", about: "move legacy data folders to the platform standard" },
+  { name: "prune", group: "Diagnostics", usage: "see prune [--yes]", about: "list sessions whose file is gone; --yes removes them" },
+  { name: "dashboard", group: "Server", usage: "see dashboard [--no-open]", about: "open the dashboard (bare `see` does the same)" },
+  { name: "stop", group: "Server", usage: "see stop", about: "stop the local server" },
+  { name: "logout", group: "Server", usage: "see logout", about: "sign out every browser" },
+  { name: "server", group: "Server", usage: "see server", about: "run the server in this terminal" },
+];
+
+export const HELP_GROUPS = ["Core loop", "Multi-file", "Features", "Errors", "Diagnostics", "Server"];
+
+export const ENV_HELP = [
+  ["MY_LAVISH_PORT", "server port (default 4388)"],
+  ["MY_LAVISH_STATE_DIR", "state folder (sessions, runtime file)"],
+  ["MY_LAVISH_DATA_DIR", "data folder (errors, notifications, plans)"],
+  ["MY_LAVISH_ERROR_LOG", "error log file"],
+  ["MY_LAVISH_NO_OPEN", "1 = never open a browser"],
+  ["MY_LAVISH_SERVER_WINDOW", "auto | window | tmux | hidden"],
+  ["MY_LAVISH_IDLE_TIMEOUT_MS", "idle shutdown in ms, or off"],
+  ["MY_LAVISH_ALLOWED_HOSTS", "extra host names the server accepts"],
+  ["MY_LAVISH_LAUNCHER", "how Connect Claude starts Claude: auto | terminal | tmux | copy | off"],
+  ["MY_LAVISH_TERMINAL", "custom terminal as a JSON argv containing \"{cmd...}\""],
+  ["USE_ERROR_SEARCH", "true = enable `see errors`"],
+  ["USE_PINECONE, PINECONE_API_KEY", "share error records through Pinecone"],
+  ["PINECONE_INDEX, PINECONE_NAMESPACE", "Pinecone index and namespace"],
+];
+
+/** The command entry for a command word, or undefined. */
+export const commandInfo = (name) => COMMANDS.find((c) => c.name === name);
+
+/** Readable multi-line help for people (`see --help`); agents get HOME_USAGE with --json or --agent. */
+export function humanHelp(version) {
+  const width = 36;
+  const heads = { "<file>": "see <file.html|file.md>", feature: "see feature start|status", errors: "see errors similar|store" };
+  const lines = [`see ${version}: review an agent's plans as live, annotatable pages.`, "", "Usage: see <command> [args] [flags]   (bare `see` opens the dashboard)"];
+  for (const group of HELP_GROUPS) {
+    lines.push("", group);
+    for (const c of COMMANDS.filter((x) => x.group === group)) lines.push(`  ${(heads[c.name] ?? `see ${c.name}`).padEnd(width)}${c.about}`);
+  }
+  lines.push(
+    "", "Flags",
+    `  ${"--json".padEnd(width)}JSON output (--agent gives the agent form too)`,
+    `  ${"--no-open".padEnd(width)}do not open a browser`,
+    `  ${"--dry-run, --yes".padEnd(width)}preview, or confirm (prune, migrate)`,
+    `  ${"-v, -V, --version".padEnd(width)}print the version`,
+    `  ${"-h, --help".padEnd(width)}this help; \`see <command> --help\` for one command`,
+    "", "Environment",
+  );
+  for (const [k, v] of ENV_HELP) lines.push(`  ${k.padEnd(width)}${v}`);
+  lines.push("", "Commands that start the server say so; stop it with `see stop`.");
+  return lines.join("\n");
+}

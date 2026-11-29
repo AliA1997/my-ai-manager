@@ -29,7 +29,7 @@ test("buildClaudeLaunch encodes the claude command", () => {
   if (process.platform === "win32") assert.ok(path.isAbsolute(l.command)); // a Windows path is only absolute on Windows
   assert.match(l.command, /System32[\\/]WindowsPowerShell[\\/]v1\.0[\\/]powershell\.exe$/);
   assert.equal(l.env.SEE_PLAN_CLAUDE, "C:\\bin\\claude.exe");
-  assert.ok(l.env.SEE_PLAN_PROMPT.startsWith("[see · plan · Review] This is a see-plan review session for the file C:\\p\\plan.md. Run see poll on that file (quote the path for your shell) and follow its next_step."));
+  assert.ok(l.env.SEE_PLAN_PROMPT.startsWith("[see · plan · Review] This is a My AI Manager review session for the file C:\\p\\plan.md. Run see poll on that file (quote the path for your shell) and follow its next_step."));
 });
 
 test("buildClaudeLaunch keeps paths out of the script", () => {
@@ -178,4 +178,30 @@ test("buildWslTerminalLaunch runs this distro in Windows Terminal and escapes ';
   const b = buildWslTerminalLaunch({ wt: "/mnt/c/wt.exe", distro: "Ubuntu", cwd: "/home/a/p", argv: ["/usr/bin/claude", "--session-id", "id", "a; b"] });
   assert.equal(b.command, "/mnt/c/wt.exe");
   assert.deepEqual(b.args, ["new-tab", "wsl.exe", "-d", "Ubuntu", "--cd", "/home/a/p", "--", "/usr/bin/claude", "--session-id", "id", "a\\; b"]);
+});
+
+test("claude.cmd never gets the prompt as an argument: & | \" % in the file name go through a temp file", async (t) => {
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "mla-cmd-"));
+  t.after(() => fs.promises.rm(tmpDir, { recursive: true, force: true }));
+  const file = 'C:\\p\\a&b|c"d%PATH%^e!.md';
+  const calls = [];
+  const spawnFn = (command, args, options) => {
+    calls.push({ command, args, options });
+    return { on() {}, unref() {} };
+  };
+  await launchClaude(
+    { file, cwd: "C:\\p", sessionId: ID, environment: { gui: true, reasons: [] } },
+    { platform: "win32", spawnFn, findClaude: async () => "C:\\bin\\claude.cmd", tmpDir },
+  );
+  assert.equal(calls.length, 1);
+  const prompt = calls[0].options.env.SEE_PLAN_PROMPT;
+  assert.doesNotMatch(prompt, /[&|"%^!<>()]/, "nothing cmd.exe would read as syntax");
+  const promptFile = /Read the file (.+\.txt) and follow/.exec(prompt)[1];
+  assert.equal(path.dirname(promptFile), tmpDir);
+  const saved = await fs.promises.readFile(promptFile, "utf8");
+  assert.ok(saved.includes(file), "the full prompt, file name and all, is in the temp file");
+  assert.equal(inner(calls[0].args), SCRIPT);
+  assert.throws(() => buildClaudeLaunch({ file, sessionId: ID, claudePath: "C:\\bin\\claude.cmd", env: {} }), { code: "VALIDATION_ERROR" });
+  const exe = buildClaudeLaunch({ file, sessionId: ID, claudePath: "C:\\bin\\claude.exe", env: {} });
+  assert.ok(exe.env.SEE_PLAN_PROMPT.includes(file), "claude.exe takes the prompt as-is (no cmd.exe in between)");
 });

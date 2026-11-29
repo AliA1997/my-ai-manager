@@ -26,7 +26,8 @@ const ErrorRow = memo(function ErrorRow({
   onRate: (item: ErrorItem) => void;
   onError: (message: string) => void;
 }) {
-  // The preview is cut on the server; "Show all" fetches the whole record on demand.
+  // The preview is cut on the server; "Show all" fetches the whole record on demand. A failure goes to the
+  // page's StatusLine through onError, like every other error on this page.
   const [full, setFull] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -79,7 +80,7 @@ const ErrorRow = memo(function ErrorRow({
             onClick={() => void showAll()}
             className={`${link} focus-visible:outline-2 focus-visible:outline-accent`}
           >
-            Show all
+            {loading ? 'Loading the full text…' : 'Show all'}
           </button>
         ) : null}
       </td>

@@ -212,7 +212,7 @@ test('the connect dialog cannot be closed, with or without earlier sessions', as
     try {
       const html = await renderRoute('/');
       assert.ok(html.includes('Connect your Claude agent') && !html.includes('Not now'));
-      assert.ok(html.includes('This opens Claude Code for you.'));
+      assert.ok(html.includes('Connect Claude') && !html.includes('setup-token') && !html.includes('Not signed in to Claude Code yet?'), 'just the button, no instructions');
     } finally {
       stub.restore();
     }

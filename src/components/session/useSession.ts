@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createContext,
   use,
@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { ApiError } from '../../lib/api';
-import { claudeStatusQuery } from '../../lib/queries';
+import { claudeStatusQuery, sessionPageQuery } from '../../lib/queries';
 import {
   connectionButtons,
   connectionState,
@@ -34,8 +34,15 @@ import {
   LOG_TAG,
   saveQueue,
 } from '../../lib/session';
-import { createLiveStore, type LiveState } from '../../lib/session-live';
-import { initialUi, uiReducer, type UiState } from '../../lib/session-ui';
+import { createLiveStore, type LiveConnection, type LiveState } from '../../lib/session-live';
+import {
+  forgetViewing,
+  initialUi,
+  rememberViewing,
+  storedViewing,
+  uiReducer,
+  type UiState,
+} from '../../lib/session-ui';
 import {
   changedBlocks,
   frameMessage,
@@ -77,6 +84,12 @@ export type SessionController = {
     launch: Launch | null;
     now: number;
   };
+  /** The live socket: 'lost' after a few seconds closed, with the time of the last update. */
+  live: LiveConnection;
+  /** Tokens the headless Claude turns used (after the first turn), and the last turn's error. */
+  usage: LiveState['usage'];
+  agentError: LiveState['agentError'];
+  retryLive: () => void;
   frameRef: RefObject<HTMLIFrameElement | null>;
   frameSrc: string;
   frameReloads: number;
@@ -85,11 +98,13 @@ export type SessionController = {
   run: (input: SessionAction) => Promise<SessionResult>;
   enqueue: (raw: unknown) => void;
   removeQueued: (id: string) => void;
+  editQueued: (id: string, prompt: string) => void;
   send: (typed: string, end: boolean) => Promise<void>;
   sendEntry: (prompt: QueuedPrompt) => Promise<boolean>;
   endSession: () => Promise<void>;
   restart: (path: 'new-session' | 'reopen') => Promise<void>;
-  setStage: (stage: Stage | null) => Promise<void>;
+  /** Null when the server took the stage, else what went wrong. */
+  setStage: (stage: Stage | null) => Promise<string | null>;
   toggleAnnotate: () => void;
   selectOutput: (id: string) => void;
   connect: (resume: boolean) => Promise<boolean>;
@@ -132,21 +147,43 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
 
   const hint = (text: string, error = false): void => dispatch({ type: 'hint', text, error });
 
-  const [store] = useState(() =>
-    createLiveStore(key, { workflow: page.workflow, baseUrl }, (msg, state) => {
-      const type = (msg as { type?: unknown } | null)?.type;
-      if (type === 'ended') {
-        postToFrame(frameRef.current, { type: 'setMode', annotate: false });
-        postToFrame(frameRef.current, { type: 'ended' });
-        dispatch({ type: 'launch', launch: null });
-        dispatch({ type: 'hint', text: '' });
-      } else if (type === 'presence' && (state.presence.listening || state.presence.working)) {
-        dispatch({ type: 'launch', launch: null });
-      } else if (type === 'outputs' && state.added.length) {
-        dispatch({ type: 'hint', text: `Added: ${state.added.join(', ')}` });
+  const queryClient = useQueryClient();
+
+  const [store] = useState(() => {
+    /** After a reconnect: read the session again and fold in what may have been missed while it was closed. */
+    const refetch = async (): Promise<void> => {
+      try {
+        const fresh = await queryClient.fetchQuery({ ...sessionPageQuery(key), staleTime: 0 });
+        live.push({ type: 'chat', chat: fresh.chat });
+        live.push({ type: 'stage', stage: fresh.stage, source: fresh.stage_source });
+        live.push({ type: 'outputs', outputs: fresh.outputs });
+        if (fresh.status === 'ended' && !live.get().ended) live.push({ type: 'ended', ended_by: fresh.ended_by });
+      } catch {
+        // the server also sends its own snapshot on connect; the next reconnect tries again
       }
-    }),
-  );
+    };
+    const live = createLiveStore(
+      key,
+      { workflow: page.workflow, baseUrl },
+      {
+        onReconnect: () => void refetch(),
+        onEvent: (msg, state) => {
+          const type = (msg as { type?: unknown } | null)?.type;
+          if (type === 'ended') {
+            postToFrame(frameRef.current, { type: 'setMode', annotate: false });
+            postToFrame(frameRef.current, { type: 'ended' });
+            dispatch({ type: 'launch', launch: null });
+            dispatch({ type: 'hint', text: '' });
+          } else if (type === 'presence' && (state.presence.listening || state.presence.working)) {
+            dispatch({ type: 'launch', launch: null });
+          } else if (type === 'outputs' && state.added.length) {
+            dispatch({ type: 'hint', text: `Added: ${state.added.join(', ')}` });
+          }
+        },
+      },
+    );
+    return live;
+  });
   const live = useSyncExternalStore(store.subscribe, store.get, () => store.get());
   const { data: claudeInfo = null } = useQuery(claudeStatusQuery(key));
 
@@ -164,7 +201,10 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
     if (o.id !== currentOutput && revisionOf(o) !== (ui.seen[o.id] ?? o.revision))
       updatedOutputs[o.id] = true;
   }
-  const annotate = !ended && ui.annotate;
+  // An older revision is read-only: notes would point at blocks that may no longer exist.
+  const annotate = !ended && !ui.viewing && ui.annotate;
+  const readOnlyHint = (n: number): void =>
+    hint(`You are viewing revision r${n} (read-only). Go back to the latest to leave notes.`);
   const stage = live.stage ? live.stage.stage : page.stage;
   const stageSource = live.stage ? live.stage.source : page.stage_source;
   const workflow = live.workflow ?? page.workflow;
@@ -194,6 +234,7 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
 
   const enqueue = (raw: unknown): void => {
     if (ended) return hint('Session ended — new notes are not sent.', true);
+    if (ui.viewing) return readOnlyHint(ui.viewing.n);
     const item = toQueued(raw, currentOutput);
     if (item) setQueue((q) => [...q, item]);
   };
@@ -211,9 +252,17 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
     if (ended) {
       postToFrame(frameRef.current, { type: 'setMode', annotate: false });
       postToFrame(frameRef.current, { type: 'ended' });
+    } else if (ui.viewing) {
+      postToFrame(frameRef.current, { type: 'setMode', annotate: false });
     } else if (mem.loads > 1 || stored !== null) {
       if (stored !== null) dispatch({ type: 'annotate', on: stored });
       postToFrame(frameRef.current, { type: 'setMode', annotate: stored ?? ui.annotate });
+    }
+    // A reload keeps the older revision that was open: show it again once the frame is up.
+    if (mem.loads === 1 && !ui.viewing) {
+      const keep = storedViewing(key, currentOutput);
+      if (keep !== null && keep !== latestRevision) void showRevision(keep);
+      else if (keep !== null) forgetViewing(key, currentOutput);
     }
     const before = mem.last && mem.last.output === currentOutput ? mem.last.snapshot : '';
     if (before && mem.lastScroll) {
@@ -247,7 +296,10 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
         memory.current.lastScroll = scrollOf(data) ?? memory.current.lastScroll;
         break;
       case 'mode':
-        if (!ended) {
+        if (ui.viewing && data.annotate) {
+          postToFrame(frameRef.current, { type: 'setMode', annotate: false });
+          readOnlyHint(ui.viewing.n);
+        } else if (!ended) {
           dispatch({ type: 'annotate', on: Boolean(data.annotate) });
           if (data.user) rememberMode(key, currentOutput, Boolean(data.annotate));
         }
@@ -327,22 +379,26 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
     }
   };
 
-  const setStage = async (next: Stage | null): Promise<void> => {
+  const setStage = async (next: Stage | null): Promise<string | null> => {
     try {
       const res = await run({ intent: 'stage', key, stage: next });
       store.push({ type: 'stage', stage: res.stage ?? null, source: res.stageSource ?? null });
+      return null;
     } catch (e) {
-      hint(e instanceof ApiError ? e.message : 'Could not reach My AI Manager.', true);
+      return e instanceof ApiError ? e.message : 'Could not reach My AI Manager.';
     }
   };
 
   const toggleAnnotate = (): void => {
-    if (!ended) setMode(!ui.annotate);
+    if (ended) return;
+    if (ui.viewing) return readOnlyHint(ui.viewing.n);
+    setMode(!ui.annotate);
   };
 
   const selectOutput = (id: string): void => {
     const o = outputs.find((out) => out.id === id);
     if (!o || (id === currentOutput && !ui.viewing)) return;
+    forgetViewing(key, currentOutput);
     memory.current.lastScroll = null; // another file: nothing to restore, nothing to compare with
     memory.current.last = null;
     const mode = storedMode(key, id);
@@ -392,7 +448,12 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
   const showRevision = async (n: number): Promise<void> => {
     try {
       const res = await run({ intent: 'revision', key, output: currentOutput, n });
-      if (typeof res.html !== 'string') return hint('That revision is gone.', true);
+      if (typeof res.html !== 'string') {
+        forgetViewing(key, currentOutput);
+        return hint('That revision is gone.', true);
+      }
+      rememberViewing(key, currentOutput, n);
+      postToFrame(frameRef.current, { type: 'setMode', annotate: false });
       dispatch({ type: 'viewing', viewing: { n, html: res.html, latest: latestRevision } });
     } catch {
       hint('Could not load that revision.', true);
@@ -428,6 +489,10 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
       launch: ui.launch,
       now,
     },
+    live: live.connection,
+    usage: live.usage,
+    agentError: live.agentError,
+    retryLive: store.retry,
     frameRef,
     frameSrc: base,
     frameReloads: live.reloads[currentOutput] ?? 0,
@@ -436,6 +501,10 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
     run,
     enqueue,
     removeQueued: (id) => void setQueue((q) => q.filter((p) => p.prompt_id !== id)),
+    editQueued: (id, prompt) => {
+      const next = prompt.trim();
+      if (next) void setQueue((q) => q.map((p) => (p.prompt_id === id ? { ...p, prompt: next } : p)));
+    },
     send,
     sendEntry,
     endSession,
@@ -449,7 +518,10 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
     },
     cancelConnect,
     showRevision,
-    showLatest: () => dispatch({ type: 'viewing', viewing: null }),
+    showLatest: () => {
+      forgetViewing(key, currentOutput);
+      dispatch({ type: 'viewing', viewing: null });
+    },
     selectTab: (tab) => dispatch({ type: 'tab', tab }),
     markEnded,
     push: store.push,

@@ -31,10 +31,43 @@ export function htmlPathFor(mdPath) {
   return path.join(dir, `${name}.html`);
 }
 
+// Markdown output never needs scripts: Mermaid is added by the server from ```mermaid blocks (withMermaid).
+const DROPPED_ELEMENTS = "script|iframe|frame|frameset|object|embed|applet|base|meta|link";
+const DROPPED_PAIR = new RegExp(`<(${DROPPED_ELEMENTS})\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>`, "gi");
+const DROPPED_TAG = new RegExp(`<\\/?(?:${DROPPED_ELEMENTS})\\b[^>]*>?`, "gi");
+const EVENT_ATTR = /(<[a-z][^>]*?)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+const URL_ATTR = /(\s(?:href|src|action|formaction|xlink:href|data|poster|background|srcdoc)\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)/gi;
+
+/** True for a URL that would run script once decoded (javascript:, vbscript:, data:text/html), allowing for entities and spaces. */
+function scriptUrl(raw) {
+  const decoded = raw
+    .replace(/^["']|["']$/g, "")
+    .replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&(colon|tab|newline);/gi, (_, n) => ({ colon: ":", tab: "\t", newline: "\n" })[n.toLowerCase()])
+    .replace(/[\s\u0000-\u001f]+/g, "")
+    .toLowerCase();
+  return /^(?:javascript|vbscript):/.test(decoded) || /^data:text\/html/.test(decoded);
+}
+
+/**
+ * Removes what could run script from rendered Markdown: <script> and other active elements, on* handlers,
+ * and javascript: URLs. Markdown outputs are documents; they never need any of these.
+ */
+export function sanitizePlanHtml(html) {
+  let out = String(html);
+  let prev;
+  do {
+    prev = out;
+    out = out.replace(DROPPED_PAIR, "").replace(DROPPED_TAG, "").replace(EVENT_ATTR, "$1");
+  } while (out !== prev);
+  return out.replace(URL_ATTR, (m, attr, value) => (scriptUrl(value) ? `${attr}"#"` : m));
+}
+
 export function renderPlanHtml(markdown, { title }) {
   const heading = /^# +(.+)$/m.exec(markdown);
   const docTitle = (heading ? heading[1] : title).trim();
-  const body = marked.parse(markdown, { gfm: true });
+  const body = sanitizePlanHtml(marked.parse(markdown, { gfm: true }));
   return `<!doctype html>
 <html lang="en">
 <head>

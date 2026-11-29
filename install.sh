@@ -2,21 +2,25 @@
 # see-plan installer for macOS and Linux.
 #   curl -fsSL https://github.com/AliA1997/my-lavish/releases/latest/download/install.sh | sh
 #   ... | sh -s -- --install-skill      (also copy the Claude Code skill to ~/.claude/skills/my-lavish)
-# Downloads the latest release, checks it against SHA256SUMS, and installs to ~/.see-plan/bin.
+#   ... | sh -s -- --version 4.3.1      (a pinned release; or set SEE_PLAN_VERSION=4.3.1)
+# Downloads the latest (or pinned) release, checks it against SHA256SUMS, and installs to ~/.see-plan/bin.
 set -eu
 
-VERSION="latest"
+VERSION="${SEE_PLAN_VERSION:-latest}"
 INSTALL_SKILL="${SEE_PLAN_INSTALL_SKILL:-0}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --install-skill) INSTALL_SKILL=1 ;;
-    --version) VERSION="$2"; shift ;;
+    --version) [ $# -ge 2 ] || { echo "--version needs a value, like --version 4.3.1" >&2; exit 2; }; VERSION="$2"; shift ;;
+    --version=*) VERSION="${1#--version=}" ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
 
 REPO="https://github.com/AliA1997/my-lavish/releases"
+# Release tags are v<semver>; accept 4.3.1 or v4.3.1.
+case "$VERSION" in latest|v*) ;; *) VERSION="v$VERSION" ;; esac
 if [ "$VERSION" = "latest" ]; then BASE="$REPO/latest/download"; else BASE="$REPO/download/$VERSION"; fi
 
 case "$(uname -s)" in
@@ -39,7 +43,7 @@ INSTALL_DIR="$HOME/.see-plan/bin"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-echo "Downloading $ASSET ..."
+echo "Downloading $ASSET ($VERSION) ..."
 curl -fsSL "$BASE/$ASSET" -o "$TMP/$ASSET"
 curl -fsSL "$BASE/SHA256SUMS" -o "$TMP/SHA256SUMS"
 

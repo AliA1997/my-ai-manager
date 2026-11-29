@@ -22,6 +22,8 @@ export class StoreError extends Error {
 
 const now = () => new Date().toISOString();
 
+const TAG_NAMES = { h1: "Heading", h2: "Heading", h3: "Heading", h4: "Heading", h5: "Heading", h6: "Heading", p: "Paragraph", li: "List item", ul: "List", ol: "List", tr: "Table row", td: "Table cell", th: "Table header", table: "Table", img: "Image", figure: "Figure", pre: "Code block", code: "Code", blockquote: "Quote", a: "Link", section: "Section", svg: "Diagram" };
+
 function anchorFor(p) {
   const where = baseAnchor(p);
   return p.output?.id ? `${p.output.id}${where ? `: ${where}` : ""}` : where;
@@ -34,7 +36,11 @@ function baseAnchor(p) {
   if (p.tag === "plan") return "Whole plan";
   if (p.tag === "session-feedback") return "Session feedback";
   if (p.tag === "decision") return "Decision";
-  return `${p.tag} ${p.selector}`;
+  // People read this in the chat; the selector still goes to the agent (cleanPrompt). Same names as src/lib/session.ts.
+  const words = String(p.text ?? "").replace(/\s+/g, " ").trim();
+  const kind = TAG_NAMES[String(p.tag).toLowerCase()] ?? p.tag;
+  if (!words) return `${kind} ${p.selector}`;
+  return `${kind}: “${words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words}”`;
 }
 
 function cleanPrompt(p) {

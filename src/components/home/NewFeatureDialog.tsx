@@ -96,9 +96,9 @@ function FeatureForm({ initialDir, error, saving, onCancel, onCreate }: Omit<Pro
         <button
           type="submit"
           disabled={saving}
-          className="rounded-md bg-accent px-3 py-1 font-medium text-accent-fg hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+          className="rounded-md bg-accent px-3 py-1 font-medium text-accent-fg hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Create feature
+          {saving ? 'Creating the feature…' : 'Create feature'}
         </button>
       </div>
     </form>

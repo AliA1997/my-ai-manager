@@ -148,7 +148,7 @@ test("diagram playbook does not tell agents to annotate via data-lavish-action",
 
 test("next_step quotes paths with spaces, leaves plain paths alone", () => {
   const q = createPollOutput({ file: "C:\\my dir\\a.html", response: { status: "waiting" } });
-  assert.ok(q.next_step.includes('poll "C:\\\\my dir\\\\a.html"'));
+  assert.ok(q.next_step.includes('poll "C:\\my dir\\a.html"'), "one backslash per separator, not JSON-escaped");
   const p = createPollOutput({ file: "f", response: { status: "waiting" } });
   assert.ok(p.next_step.includes("poll f`"));
 });
@@ -472,7 +472,10 @@ test("status, stage, feature, and prune commands", async (t) => {
   await fs.promises.rm(file);
   const dry = await json(["prune", "--dry-run"]);
   assert.deepEqual(dry.out.removed.map((f) => path.basename(f)), ["auth-interrogation.html"]);
-  assert.equal((await json(["prune"])).out.removed.length, 1);
+  const listed = await json(["prune"]);
+  assert.equal(listed.out.dry_run, true, "prune without --yes only lists");
+  assert.match(listed.out.next_step, /see prune --yes/);
+  assert.equal((await json(["prune", "--yes"])).out.removed.length, 1);
   assert.equal((await json(["status", file])).code, 1);
 
   const help = fakeIo(env);

@@ -7,9 +7,9 @@ export function HomeSkeleton() {
     <>
       <PageHeader title="My AI Manager" />
       <main className="grid gap-6 lg:grid-cols-[2fr_1fr_1fr]">
-        <SkeletonRows label="Loading features" rows={3} />
-        <SkeletonRows label="Loading history" rows={4} />
-        <SkeletonRows label="Loading sessions" rows={4} />
+        <SkeletonRows label="Loading your features and their stages…" rows={3} />
+        <SkeletonRows label="Loading the open sessions…" rows={4} />
+        <SkeletonRows label="Loading finished sessions…" rows={4} />
       </main>
     </>
   );

@@ -29,12 +29,18 @@ export async function loader(queryClient: QueryClient, search: ListSearch): Prom
 }
 
 export type NotificationsAction =
-  { intent: 'mark-read'; id: string } | { intent: 'save-settings'; rule: DeletionRule };
+  | { intent: 'mark-read'; id: string }
+  | { intent: 'mark-all-read' }
+  | { intent: 'save-settings'; rule: DeletionRule };
 
 /** The route action: changes notifications or the deletion-rule settings (FE-11). */
 export async function action(input: NotificationsAction): Promise<void> {
   if (input.intent === 'mark-read') {
     await sendJson('/api/notifications/read', 'POST', { id: input.id });
+    return;
+  }
+  if (input.intent === 'mark-all-read') {
+    await sendJson('/api/notifications/read-all', 'POST', {});
     return;
   }
   await sendJson('/api/data/config', 'PUT', { deletionRule: input.rule });
