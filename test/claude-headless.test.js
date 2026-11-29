@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { feedbackMessage, headlessArgs, runHeadlessTurn } from "../src/claude-headless.js";
+import { NOT_SIGNED_IN, feedbackMessage, headlessArgs, runHeadlessTurn } from "../src/claude-headless.js";
 import { ClaudeWatcher, addUsage, emptyUsage } from "../src/claude-watch.js";
 
 const ID = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
@@ -80,4 +80,9 @@ test("the watcher hears a transcript change without polling", async (t) => {
   }
   assert.equal(change.id, ID);
   assert.equal(change.usage.output_tokens, 2);
+});
+
+test("the signed-out check matches real auth errors and nothing else", () => {
+  for (const m of ["Invalid API key · Please run /login", "Not logged in · Please run /login", "OAuth token has expired", "API Error: 401 authentication_error", "403 Forbidden"]) assert.ok(NOT_SIGNED_IN.test(m), m);
+  for (const m of ["Edited AUTHORS file", "Prompt is too long: 4031 tokens", "Added a login page to the app", "Cannot read the sign in form"]) assert.ok(!NOT_SIGNED_IN.test(m), m);
 });

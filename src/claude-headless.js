@@ -38,6 +38,9 @@ export function turnUsage(result) {
   };
 }
 
+/** Messages Claude Code prints when it has no usable login. Word-bounded so "author" or "4031" do not match. */
+export const NOT_SIGNED_IN = /not logged in|not signed in|\/login\b|invalid api key|\bauthenticat|\bunauthori[sz]ed\b|\boauth token\b|\bcredentials?\b|\b40[13]\b/i;
+
 /**
  * Runs one turn. Resolves { text, session_id, usage } or rejects with CLAUDE_NOT_SIGNED_IN, CLAUDE_FAILED or
  * CLAUDE_TIMEOUT. Uses whatever login `claude` already has on this computer.
@@ -75,7 +78,7 @@ export function runHeadlessTurn({ claudePath, sessionId, resume = false, prompt,
       }
       if (code !== 0 || !result || result.is_error) {
         const why = result?.result || err.trim().split("\n").pop() || `exit code ${code}`;
-        if (/auth|log ?in|sign(ed)? ?in|credential|401|403/i.test(why)) {
+        if (NOT_SIGNED_IN.test(why)) {
           return reject(headlessError("CLAUDE_NOT_SIGNED_IN", `Claude is not signed in (${why}). Run \`claude\` in a terminal and sign in with your company's Claude account, then connect again.`));
         }
         return reject(headlessError("CLAUDE_FAILED", `Claude failed: ${why}`));

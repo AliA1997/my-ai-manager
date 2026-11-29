@@ -24,6 +24,7 @@ export const UsageCard = memo(function UsageCard() {
     <section aria-label="Claude usage" className="border-b border-line p-3 text-sm">
       {s.agentError ? (
         <p role="alert" className="mb-2 text-danger">
+          <code className="mr-1 font-mono">{s.agentError.code}</code>
           {s.agentError.message}
         </p>
       ) : null}
