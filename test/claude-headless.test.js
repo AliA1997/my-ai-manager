@@ -31,6 +31,14 @@ test("a turn needs a token, passes it in the env and the prompt on stdin", async
   assert.deepEqual([out.usage.input_tokens, out.usage.output_tokens, out.usage.cache_read_input_tokens, out.usage.api_equivalent_usd], [3, 7, 90, 0.05]);
 });
 
+test("on Windows a claude.cmd path with spaces is quoted for the shell", async () => {
+  let seen;
+  const spawnFn = (cmd, args, opts) => { seen = { cmd, opts }; return fakeChild(JSON.stringify({ result: "ok", session_id: ID })); };
+  await runHeadlessTurn({ claudePath: "C:\\Program Files\\nodejs\\claude.cmd", sessionId: ID, prompt: "x", token: "tok" }, { spawnFn, platform: "win32" });
+  assert.equal(seen.cmd, '"C:\\Program Files\\nodejs\\claude.cmd"');
+  assert.equal(seen.opts.shell, true);
+});
+
 test("a refused token says how to fix it", async () => {
   const spawnFn = () => fakeChild(JSON.stringify({ type: "result", is_error: true, result: "Invalid API key · Please run /login" }), 1);
   await assert.rejects(runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "x", token: "bad" }, { spawnFn }), /setup-token/);
