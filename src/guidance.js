@@ -140,7 +140,7 @@ export const HOME_USAGE = [
   "see errors similar <text>  past errors like <text>, best first: by meaning with Pinecone, else by shared words; needs USE_ERROR_SEARCH=true (--limit <n>, --context <plan|session>, --severity <name>)",
   "see errors store         where error records live: Pinecone when PINECONE_API_KEY is set and USE_PINECONE=true, else the local file; needs USE_ERROR_SEARCH=true",
   "see paths                every folder and file see uses (state, error log, logs, runtime) and why (--json)",
-  "see migrate              move the legacy ~/.my-lavish-axi and ~/claude-errors data to the platform standard (--dry-run)",
+  "see migrate              move the legacy data folders (listed by see paths) to the platform standard (--dry-run)",
   "see stop                 stop the local server",
   "see logout               sign out every browser (a new browser key)",
   "see claude-token set     save a claude setup-token token (stdin) for Connect Claude",

@@ -184,11 +184,11 @@ export function HelpPage() {
           <p className="text-muted">
             The same list as <code>see --help</code>. Agents use these; you rarely need to.
           </p>
-          <table className="w-full border-collapse text-left text-sm">
+          <table className="w-full table-fixed border-collapse text-left text-sm">
             <caption className="sr-only">see commands</caption>
             <thead>
               <tr className="border-b border-line text-muted">
-                <th scope="col" className="py-1 pr-4 font-medium">
+                <th scope="col" className="w-2/5 py-1 pr-4 font-medium">
                   Command
                 </th>
                 <th scope="col" className="py-1 font-medium">
@@ -199,10 +199,10 @@ export function HelpPage() {
             <tbody>
               {commands.map((c) => (
                 <tr key={c.command} className="border-b border-line align-top">
-                  <th scope="row" className="py-2 pr-4 font-mono font-normal text-fg">
+                  <th scope="row" className="py-2 pr-4 font-mono font-normal [overflow-wrap:anywhere] text-fg">
                     {c.command}
                   </th>
-                  <td className="py-2 break-words text-fg">{c.about}</td>
+                  <td className="py-2 break-words [overflow-wrap:anywhere] text-fg">{c.about}</td>
                 </tr>
               ))}
             </tbody>

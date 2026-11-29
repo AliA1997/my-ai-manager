@@ -18,7 +18,7 @@ type Props = {
 };
 
 export const linkClass =
-  'text-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent';
+  'text-link underline underline-offset-2 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-accent';
 
 const tab =
   'inline-flex items-center min-h-10 px-4 py-1.5 text-[15px] font-semibold whitespace-nowrap text-white rounded-full hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white aria-[current=page]:bg-white/25';
@@ -58,7 +58,7 @@ export const PageHeader = memo(function PageHeader({
 
   return (
     <header className="sticky top-0 z-20">
-      <div className="flex items-center gap-5 min-h-16 px-6 py-2.5 text-white bg-[linear-gradient(100deg,var(--color-grad-a),var(--color-grad-b)_55%,var(--color-grad-c))] shadow-[0_2px_10px_rgba(30,22,38,.18)]">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 min-h-16 px-6 py-2.5 text-white bg-[linear-gradient(100deg,var(--color-grad-a),var(--color-grad-b)_55%,var(--color-grad-c))] shadow-[0_2px_10px_rgba(30,22,38,.18)]">
         {/* Not a <Link>: the router would mark it current too, and only the Dashboard tab should be. */}
         <a
           href="/"
@@ -73,7 +73,7 @@ export const PageHeader = memo(function PageHeader({
         </a>
         <nav
           aria-label="Pages"
-          className="flex flex-1 items-center gap-1 min-w-0 overflow-x-auto [scrollbar-width:none]"
+          className="order-last flex basis-full items-center gap-1 min-w-0 overflow-x-auto [scrollbar-width:none] md:order-none md:basis-auto md:flex-1"
         >
           <Link to="/" activeOptions={exact} preload="intent" className={tab}>
             Dashboard
@@ -109,7 +109,7 @@ export const PageHeader = memo(function PageHeader({
           method="post"
           action="/api/auth/signout"
           onSubmit={onSignOut}
-          className="ml-auto flex-none border-l border-white/30 pl-4"
+          className="relative ml-auto flex-none border-l border-white/30 pl-4"
         >
           <button
             type="submit"

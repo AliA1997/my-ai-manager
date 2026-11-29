@@ -15,7 +15,7 @@ export function CopyCode({ code, label }: { code: string; label: string }) {
   };
   return (
     <div className="relative mt-2 rounded-md border border-line bg-page">
-      <pre className="overflow-x-auto p-3 pr-20 font-mono text-sm select-all" aria-label={label}>
+      <pre tabIndex={0} className="overflow-x-auto p-3 pr-20 font-mono text-sm select-all focus-visible:outline-2 focus-visible:outline-accent" aria-label={label}>
         <code>{code}</code>
       </pre>
       <button
