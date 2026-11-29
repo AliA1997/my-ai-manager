@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Drives one feature through Plan → Interrogation → Implementation → Verification against a throwaway
-// in-process server, with a fake Claude launcher and fake agent polls (no real Claude). Prints WORKFLOW SMOKE OK.
+// in-process server, with a fake token and fake headless Claude turns (no real Claude). Prints WORKFLOW SMOKE OK.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,9 +22,13 @@ const srv = createServer({
   port: 0,
   version: "smoke",
   presenceGraceMs: 0,
-  launchClaude: async (args) => {
+  // Connect Claude now requires a saved token; a fake one keeps the smoke off any real Claude.
+  claudeTokenEnv: { CLAUDE_CODE_OAUTH_TOKEN: "smoke-token" },
+  findClaudePath: async () => "claude",
+  // The fake headless turn: records the message and replies, as `claude -p` would.
+  runTurn: async (args) => {
     launches.push(args);
-    return { mode: "powershell" };
+    return { text: `Done (turn ${launches.length}).`, usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, api_equivalent_usd: null } };
   },
 });
 
@@ -41,25 +45,28 @@ try {
     assert(res.ok, `POST ${p} answered ${res.status}: ${JSON.stringify(json)}`);
     return json;
   };
-  // The page's file; for a Markdown plan, the generated html (the CLI maps .md to .html the same way).
   const get = (p) => fetch(baseUrl + p, { headers: { authorization: `Bearer ${srv.token}` } });
-  const fileOf = async (key) => (await (await get(`/api/${key}/status`)).json()).session.file.replace(/\.md$/, ".html");
 
   const created = await post("/api/workflows", { name: "export-csv", dir, requirements: "Users can export reports as CSV." });
   const wfId = created.workflow.id;
   let key = created.key;
   const order = ["plan", "interrogation", "implementation", "verification"];
+  // Turns run in the background after the request answers; wait for the next one to land.
+  const nextTurn = async (n) => {
+    for (let i = 0; i < 200 && launches.length < n; i++) await new Promise((r) => setTimeout(r, 10));
+    assert(launches.length >= n, `headless turn ${n} ran`);
+    return launches[n - 1];
+  };
   for (const [i, stage] of order.entries()) {
+    const opening = launches.length + 1;
     await post(`/api/${key}/connect-claude`, {});
-    const prompt = launches.at(-1).prompt;
+    const { prompt } = await nextTurn(opening);
     assert(prompt.includes(`· export-csv · ${stage[0].toUpperCase()}${stage.slice(1)}]`), `launch prompt labels ${stage}: ${prompt.slice(0, 60)}`);
-    // The fake agent: one note from the human reaches its poll, it replies, then the human approves.
-    const file = await fileOf(key);
+    // One note from the human reaches the next headless turn, which replies; then the human approves.
+    const turns = launches.length;
     await post(`/api/${key}/prompts`, { prompts: [{ prompt_id: `${stage}-1`, prompt: `Note for ${stage}`, tag: "chat", selector: "", text: "" }] }, true);
-    const polled = await post("/api/poll", { file, agent: "claude", stage, timeoutMs: 2000 });
-    assert(polled.status === "feedback" && polled.stage === stage, `${stage} poll got the note`);
-    assert(polled.workflow?.current === stage, `${stage} poll reports the workflow`);
-    await post(`/api/${key}/agent-reply`, { text: `Done with ${stage}.` });
+    const fed = await nextTurn(turns + 1);
+    assert(fed.prompt.includes(`Note for ${stage}`), `${stage} turn got the note`);
     const decided = await post(`/api/${key}/decision`, { decision: "approve" }, true);
     if (i < order.length - 1) {
       assert(decided.next === order[i + 1], `approving ${stage} opens ${order[i + 1]}`);
