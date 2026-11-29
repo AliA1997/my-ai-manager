@@ -302,8 +302,8 @@ try {
     }
   }
   clearTimeout(timer);
-  fs.rmSync(workDir, { recursive: true, force: true });
-  fs.rmSync(stateDir, { recursive: true, force: true });
+  fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  fs.rmSync(stateDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 
 if (failure) {
