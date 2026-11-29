@@ -267,8 +267,7 @@ see-plan follows each platform's standard folders. `see-plan paths` (or `see-pla
 | state (`state.json`, `revisions/`, `feedback.jsonl`) | `$XDG_STATE_HOME/see-plan` (`~/.local/state/see-plan`) | `~/Library/Application Support/see-plan` | `%LOCALAPPDATA%\see-plan\state` |
 | data (`error-log.json`) | `$XDG_DATA_HOME/see-plan` (`~/.local/share/see-plan`) | `~/Library/Application Support/see-plan` | `%LOCALAPPDATA%\see-plan\data` |
 | logs (`server.log`) | the state dir | `~/Library/Logs/see-plan` | `%LOCALAPPDATA%\see-plan\logs` |
-| runtime (`server.json`) | `$XDG_RUNTIME_DIR/see-plan`, else the state dir | the state dir | `%LOCALAPPDATA%\see-plan
-un` |
+| runtime (`server.json`) | `$XDG_RUNTIME_DIR/see-plan`, else the state dir | the state dir | `%LOCALAPPDATA%\see-plan\run` |
 | config (`config.json`, optional) | `$XDG_CONFIG_HOME/see-plan` | `~/Library/Application Support/see-plan` | `%APPDATA%\see-plan` |
 
 On macOS, `XDG_*` variables you set explicitly win over `~/Library`. A relative `XDG_*` value is ignored.

@@ -23,10 +23,15 @@ CA="${SEE_PLAN_CA_BUNDLE:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --install-skill) INSTALL_SKILL=1 ;;
-    --version) VERSION="$2"; shift ;;
-    --dir) INSTALL_DIR="$2"; shift ;;
-    --from-file) FROM_FILE="$2"; shift ;;
-    --sums) SUMS_FILE="$2"; shift ;;
+    --version|--dir|--from-file|--sums)
+      [ $# -ge 2 ] || { echo "$1 needs a value (try --help)" >&2; exit 2; }
+      case "$1" in
+        --version) VERSION="$2" ;;
+        --dir) INSTALL_DIR="$2" ;;
+        --from-file) FROM_FILE="$2" ;;
+        --sums) SUMS_FILE="$2" ;;
+      esac
+      shift ;;
     --no-modify-path) MODIFY_PATH=0 ;;
     -h|--help) sed -n '2,14p' "$0" 2>/dev/null || echo "see the header of install.sh"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
@@ -110,11 +115,12 @@ else
 fi
 
 if [ -f "$TMP/SHA256SUMS" ]; then
-  expected="$(grep " \*\{0,1\}$ASSET_NAME\$" "$TMP/SHA256SUMS" | awk '{print $1}' | head -n 1)"
+  expected="$(awk -v n="$ASSET_NAME" '{f=$2; sub(/^\*/, "", f); if (f == n) {print $1; exit}}' "$TMP/SHA256SUMS")"
   [ -n "$expected" ] || fail "SHA256SUMS has no entry for $ASSET_NAME"
   actual="$(sha256 "$TMP/$ASSET")"
   if [ -z "$actual" ]; then
-    echo "warning: no sha256sum, shasum or openssl found; the checksum was NOT checked." >&2
+    [ "${SEE_PLAN_SKIP_CHECKSUM:-0}" = 1 ] || fail "no sha256sum, shasum or openssl found, so the download cannot be verified. Install one, or set SEE_PLAN_SKIP_CHECKSUM=1 to install unverified."
+    echo "warning: SEE_PLAN_SKIP_CHECKSUM=1; the checksum was NOT checked." >&2
   else
     [ "$expected" = "$actual" ] || fail "checksum mismatch for $ASSET_NAME: expected $expected, got $actual"
     echo "Checksum OK."
@@ -125,6 +131,7 @@ fi
 
 mkdir -p "$TMP/unpacked" "$INSTALL_DIR" || fail "cannot create $INSTALL_DIR. Pick a folder you own with --dir <path>."
 [ -w "$INSTALL_DIR" ] || fail "$INSTALL_DIR is not writable. Pick a folder you own with --dir <path>."
+INSTALL_DIR="$(cd "$INSTALL_DIR" && pwd)" # absolute, so the PATH line works from any folder
 tar -xzf "$TMP/$ASSET" -C "$TMP/unpacked" || fail "could not unpack $ASSET_NAME (is it the right file for $os-$arch?)"
 for f in see-plan LICENSE NOTICE THIRD_PARTY_LICENSES.txt README.md; do
   [ -f "$TMP/unpacked/$f" ] && cp -f "$TMP/unpacked/$f" "$INSTALL_DIR/"
