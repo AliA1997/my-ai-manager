@@ -63,8 +63,21 @@ test("the watcher hears a transcript change without polling", async (t) => {
   const w = new ClaudeWatcher({ claudeDir }).start();
   t.after(() => w.stop());
   const changed = new Promise((r) => w.once("change", r));
-  fs.writeFileSync(path.join(dir, `${ID}.jsonl`), JSON.stringify({ type: "assistant", message: { id: "a", usage: { input_tokens: 4, output_tokens: 2 } } }) + "\n");
-  const change = await changed;
+  const file = path.join(dir, `${ID}.jsonl`);
+  const line = JSON.stringify({ type: "assistant", message: { id: "a", usage: { input_tokens: 4, output_tokens: 2 } } }) + "\n";
+  fs.writeFileSync(file, line);
+  // The watcher unrefs its handles, so a ref'd timer keeps this test alive; macOS FSEvents can miss writes made
+  // just after the watch starts, so the same reply (counted once, by id) is appended until the watcher hears it.
+  const keepAlive = setInterval(() => fs.appendFileSync(file, line), 300);
+  let timer;
+  const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("no change event within 10s")), 10000); });
+  let change;
+  try {
+    change = await Promise.race([changed, timeout]);
+  } finally {
+    clearInterval(keepAlive);
+    clearTimeout(timer);
+  }
   assert.equal(change.id, ID);
   assert.equal(change.usage.output_tokens, 2);
 });
