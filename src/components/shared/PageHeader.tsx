@@ -18,7 +18,7 @@ type Props = {
 };
 
 export const linkClass =
-  'text-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent';
+  'text-link underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-accent';
 
 const tab =
   'inline-flex items-center min-h-10 px-4 py-1.5 text-[15px] font-semibold whitespace-nowrap text-white rounded-full hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white aria-[current=page]:bg-white/25';
@@ -109,7 +109,7 @@ export const PageHeader = memo(function PageHeader({
           method="post"
           action="/api/auth/signout"
           onSubmit={onSignOut}
-          className="ml-auto flex-none border-l border-white/30 pl-4"
+          className="relative ml-auto flex-none border-l border-white/30 pl-4"
         >
           <button
             type="submit"

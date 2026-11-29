@@ -198,10 +198,10 @@ export function HelpPage() {
             <tbody>
               {commands.map((c) => (
                 <tr key={c.command} className="border-b border-line align-top">
-                  <th scope="row" className="py-2 pr-4 font-mono font-normal text-fg">
+                  <th scope="row" className="py-2 pr-4 font-mono font-normal text-fg [overflow-wrap:anywhere]">
                     {c.command}
                   </th>
-                  <td className="py-2 break-words text-fg">{c.about}</td>
+                  <td className="py-2 text-fg [overflow-wrap:anywhere]">{c.about}</td>
                 </tr>
               ))}
             </tbody>
