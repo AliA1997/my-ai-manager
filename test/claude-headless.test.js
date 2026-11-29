@@ -18,22 +18,26 @@ function fakeChild(stdout, code = 0) {
   return child;
 }
 
-test("a turn needs a token, passes it in the env and the prompt on stdin", async () => {
-  await assert.rejects(runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "x" }), { code: "TOKEN_REQUIRED" });
+test("a turn uses the local login: env passed through, no token injected, prompt on stdin", async () => {
   let seen;
   const spawnFn = (cmd, args, opts) => { seen = { cmd, args, opts, child: fakeChild(JSON.stringify({ type: "result", result: "done", session_id: ID, total_cost_usd: 0.05, usage: { input_tokens: 3, output_tokens: 7, cache_read_input_tokens: 90 } })) }; return seen.child; };
-  const out = await runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "do it & more", token: "tok" }, { spawnFn, platform: "linux" });
+  const out = await runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "do it & more" }, { spawnFn, platform: "linux" });
   assert.deepEqual(seen.args, headlessArgs({ sessionId: ID, resume: false }));
-  assert.ok(!seen.args.join(" ").includes("tok") && !seen.args.join(" ").includes("do it"));
-  assert.equal(seen.opts.env.CLAUDE_CODE_OAUTH_TOKEN, "tok");
+  assert.ok(!seen.args.join(" ").includes("do it"));
+  assert.equal(seen.opts.env, process.env, "the environment is passed through unchanged");
   assert.equal(seen.child.prompt, "do it & more");
   assert.equal(out.text, "done");
   assert.deepEqual([out.usage.input_tokens, out.usage.output_tokens, out.usage.cache_read_input_tokens, out.usage.api_equivalent_usd], [3, 7, 90, 0.05]);
 });
 
-test("a refused token says how to fix it", async () => {
+test("a signed-out claude says to sign in with the company account", async () => {
   const spawnFn = () => fakeChild(JSON.stringify({ type: "result", is_error: true, result: "Invalid API key · Please run /login" }), 1);
-  await assert.rejects(runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "x", token: "bad" }, { spawnFn }), /setup-token/);
+  await assert.rejects(runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "x" }, { spawnFn }), (e) => e.code === "CLAUDE_NOT_SIGNED_IN" && /sign in with your company/.test(e.message) && !/setup-token/.test(e.message));
+});
+
+test("other failures stay CLAUDE_FAILED", async () => {
+  const spawnFn = () => fakeChild("", 2);
+  await assert.rejects(runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "x" }, { spawnFn }), { code: "CLAUDE_FAILED" });
 });
 
 test("resume uses --resume; acceptEdits, never a bypass flag", () => {

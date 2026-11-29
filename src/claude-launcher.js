@@ -326,7 +326,7 @@ export async function launchClaude(
     mode: "copy", strategy: "copy", strategy_reasons: why ? [...reasons, why] : reasons,
     command: copyCommand({ platform, cwd, claudePath, flag, sessionId, prompt: text }),
   });
-  if (strategy === "copy") return copy(extraEnv.CLAUDE_CODE_OAUTH_TOKEN ? "the saved Claude token is not in the copied command; run it where you are logged in, or set CLAUDE_CODE_OAUTH_TOKEN there" : undefined);
+  if (strategy === "copy") return copy();
   if (strategy === "tmux") {
     const t = buildTmuxLaunch({ argv: [claudePath, flag, sessionId, text], name: feature || launchLabel({ file }).split(" · ")[1], cwd, socket: environment?.tmux_socket ?? null, inTmux: Boolean(environment?.tmux) });
     const ok = await spawnChecked(spawnFn, t.command, t.args, { cwd, env: { ...process.env, ...extraEnv }, detached: true, stdio: "ignore" });

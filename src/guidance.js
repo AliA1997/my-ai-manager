@@ -143,10 +143,9 @@ export const HOME_USAGE = [
   "see migrate              move the legacy ~/.my-lavish-axi and ~/claude-errors data to the platform standard (--dry-run)",
   "see stop                 stop the local server",
   "see logout               sign out every browser (a new browser key)",
-  "see claude-token set     save a claude setup-token token (stdin) for Connect Claude",
   "see url [file|dashboard|logs|errors]  print a one-time sign-in link for a page (works once, for a minute)",
   "flags: --json, --no-open, --reopen, --with-claude, --agent, --stage <name>, --claude-session <id>, --timeout-ms <ms>, --agent-reply <text>, --agent-reply-file <file|->, --requirements <file|->, --dir <dir>, --limit <n>, --context <name>, --severity <name>, --dry-run, --yes, --version (-v, -V), --help (-h)",
-  "env: MY_LAVISH_PORT, MY_LAVISH_STATE_DIR, MY_LAVISH_DATA_DIR, MY_LAVISH_ERROR_LOG, MY_LAVISH_NO_OPEN, MY_LAVISH_SERVER_WINDOW, MY_LAVISH_IDLE_TIMEOUT_MS, MY_LAVISH_ALLOWED_HOSTS, MY_LAVISH_LAUNCHER, MY_LAVISH_TERMINAL, CLAUDE_CODE_OAUTH_TOKEN, USE_ERROR_SEARCH, USE_PINECONE, PINECONE_API_KEY, PINECONE_INDEX, PINECONE_NAMESPACE",
+  "env: MY_LAVISH_PORT, MY_LAVISH_STATE_DIR, MY_LAVISH_DATA_DIR, MY_LAVISH_ERROR_LOG, MY_LAVISH_NO_OPEN, MY_LAVISH_SERVER_WINDOW, MY_LAVISH_IDLE_TIMEOUT_MS, MY_LAVISH_ALLOWED_HOSTS, MY_LAVISH_LAUNCHER, MY_LAVISH_TERMINAL, USE_ERROR_SEARCH, USE_PINECONE, PINECONE_API_KEY, PINECONE_INDEX, PINECONE_NAMESPACE",
 ].join("\n");
 
 /**
@@ -176,7 +175,6 @@ export const COMMANDS = [
   { name: "dashboard", group: "Server", usage: "see dashboard [--no-open]", about: "open the dashboard (bare `see` does the same)" },
   { name: "stop", group: "Server", usage: "see stop", about: "stop the local server" },
   { name: "logout", group: "Server", usage: "see logout", about: "sign out every browser" },
-  { name: "claude-token", group: "Server", usage: "see claude-token [status|set|clear]", about: "save a `claude setup-token` token (from stdin) for Connect Claude windows" },
   { name: "server", group: "Server", usage: "see server", about: "run the server in this terminal" },
 ];
 

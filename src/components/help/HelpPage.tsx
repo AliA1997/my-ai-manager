@@ -5,7 +5,7 @@ import { parseUsage } from '../../lib/help';
 import { helpQuery } from '../../lib/queries';
 import { SEVERITY_TITLES } from '../../lib/severity';
 import { SEVERITIES } from '../../lib/types';
-import { CopyCode, SETUP_TOKEN_SNIPPET } from '../shared/CopyCode';
+import { CopyCode, CLAUDE_LOGIN_SNIPPET } from '../shared/CopyCode';
 import { linkClass, PageHeader } from '../shared/PageHeader';
 import { SEVERITY_DESCRIPTIONS } from '../shared/SeverityFieldset';
 
@@ -66,24 +66,23 @@ export function HelpPage() {
           </ol>
         </section>
 
-        <section aria-labelledby="token-title" className="flex flex-col gap-2">
-          <h2 id="token-title" className={h2}>
-            Connecting Claude: create a token
+        <section aria-labelledby="login-title" className="flex flex-col gap-2">
+          <h2 id="login-title" className={h2}>
+            Connecting Claude: sign in
           </h2>
           <p className="text-muted">
-            Connect Claude needs one thing: a Claude token. Run these commands in a terminal, then paste the token
-            (it starts with <code>sk-ant-oat01-</code>) into the Connect Claude dialog. You can also save it with{' '}
-            <code>see claude-token set</code>.
+            Connect Claude uses the Claude Code login on this computer. Sign in once with your company's Claude
+            account (enterprise SSO), then press Connect Claude. There is no token to create or paste.
           </p>
-          <CopyCode code={SETUP_TOKEN_SNIPPET} label="Commands that create a Claude token" />
+          <CopyCode code={CLAUDE_LOGIN_SNIPPET} label="Commands that sign Claude Code in" />
           <p className="text-muted">
             Claude then runs in the background, with no terminal window and no polling. The server watches your
             Claude sessions (<code>~/.claude/projects</code>) and updates the page the moment a transcript changes.
             Each batch of feedback you send runs one Claude turn.
           </p>
           <p className="text-muted">
-            <strong>What it costs:</strong> with a Pro or Max token, every turn counts toward your plan's usage limits
-            and nothing is billed per token. The <em>Claude usage</em> panel on each review shows the tokens in and out
+            <strong>What it costs:</strong> every turn counts toward your company's Claude plan usage and nothing is
+            billed per token. The <em>Claude usage</em> panel on each review shows the tokens in and out
             for every turn, the session total, and what the same tokens would cost on the pay-as-you-go API.
           </p>
         </section>
