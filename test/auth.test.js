@@ -184,7 +184,7 @@ test("bearer and cookie both work; a wrong token of the same length is refused",
   const refused = await raw(port, `/api/${key}/status`, { headers: { authorization: `Bearer ${wrong}` } });
   assert.equal(refused.status, 401);
   assert.equal(JSON.parse(refused.text).error.code, "AUTH_REQUIRED");
-  assert.match(JSON.parse(refused.text).error.message, /upgrade see-plan/);
+  assert.match(JSON.parse(refused.text).error.message, /see url/);
   const cookie = `${COOKIE_NAME}=${cookieValueFor(srv.token)}`;
   assert.equal((await raw(port, `/api/${key}/status`, { headers: { cookie } })).status, 200);
   assert.equal((await raw(port, `/api/${key}/status`, { headers: { cookie: `${COOKIE_NAME}=${cookieValueFor(createToken())}` } })).status, 401, "a cookie from another key");
@@ -281,14 +281,16 @@ test("a cookie made from the browser key still works after the server restarts w
   assert.equal((await raw(port, `/api/${sessionKey}/status`, { headers: { cookie: `${COOKIE_NAME}=${cookieValueFor(srv.token)}` } })).status, 401, "the per-start token no longer makes the cookie");
 });
 
-test("the sign-in page shows the most recent session by file name only, and whether Claude is connected", async (t) => {
+test("the sign-in page shows nothing about sessions before sign-in, and does not refresh itself", async (t) => {
   const { port, tmp } = await setup(t);
   const page = await raw(port, "/");
   assert.equal(page.status, 401);
-  assert.match(page.text, /Most recent session/);
-  assert.match(page.text, /class="file">a\.html</);
+  assert.match(page.text, /<title>Sign in to My AI Manager<\/title>/);
+  assert.match(page.text, /<main>/);
+  assert.match(page.text, /<h1>/);
+  assert.doesNotMatch(page.text, /Most recent session|a\.html|Claude is (not )?connected/, "no session file, stage or agent status");
+  assert.doesNotMatch(page.text, /http-equiv="refresh"/i);
   assert.ok(!page.text.includes(tmp), "the folder path is never shown");
-  assert.match(page.text, /Claude is not connected/);
   assert.match(page.text, /see url/);
 });
 

@@ -7,7 +7,7 @@ export function HelpSkeleton() {
     <>
       <PageHeader title="Help" />
       <main>
-        <SkeletonRows label="Loading the help" rows={8} />
+        <SkeletonRows label="Loading the help and command list…" rows={8} />
       </main>
     </>
   );

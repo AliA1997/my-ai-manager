@@ -1,7 +1,8 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { memo, type ReactNode } from 'react';
 import { clip } from '../../lib/logs';
-import { basename, claudeHref } from '../../lib/format';
+import { Link } from '@tanstack/react-router';
+import { basename } from '../../lib/format';
 import { timeAgo } from '../../lib/home';
 import {
   errorsQuery,
@@ -32,9 +33,9 @@ function Panel({
       className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <h2 id={id} className="text-lg font-semibold text-fg">
+        <h3 id={id} className="font-semibold text-fg">
           {title}
-        </h2>
+        </h3>
         {link}
       </div>
       {children}
@@ -51,20 +52,24 @@ const ErrorsPanel = memo(function ErrorsPanel() {
   return (
     <Panel id="overview-errors" title="Errors" link={<PageLink to="/errors">All error logs</PageLink>}>
       {isError ? empty('Could not load the errors.') : null}
-      {data && items.length === 0 ? empty('No errors logged.') : null}
+      {!data && !isError ? empty('Loading the newest errors…') : null}
+      {data && items.length === 0
+        ? empty('No errors logged yet. They appear when you log a Claude log entry as an error.')
+        : null}
       <ul className="flex flex-col gap-2">
         {items.map((e) => (
           <li key={e.id ?? `${e.claude_session_id}:${e.uuid}:${e.part}`} className="text-sm">
             <span className="mr-2">
               <SeverityBadge severity={e.severity} />
             </span>
-            <a
-              href={claudeHref(e.claude_session_id)}
+            <Link
+              to="/claude"
+              search={{ id: e.claude_session_id }}
               className={`${linkClass} break-words`}
               title="Open the Claude session this came from"
             >
               {clip(e.reason || e.text, 90)}
-            </a>
+            </Link>
             {e.reported_at ? <span className="ml-2 text-xs text-muted">{timeAgo(e.reported_at)}</span> : null}
           </li>
         ))}
@@ -84,17 +89,23 @@ const PlansPanel = memo(function PlansPanel() {
   return (
     <Panel id="overview-plans" title="Plans" link={<PageLink to="/errors">By project</PageLink>}>
       {isError ? empty('Could not load the projects.') : null}
-      {projects && rows.length === 0 ? empty('No plans yet. Run see <file> in a project.') : null}
+      {!projects && !isError ? empty('Loading the plans of your projects…') : null}
+      {projects && rows.length === 0
+        ? empty(
+            'No plans yet. Plans appear when a project has files in docs/superpowers/plans/, or you run see <plan file> in it.',
+          )
+        : null}
       <ul className="flex flex-col gap-2">
         {rows.map(({ project, plan }) => (
           <li key={`${project}:${plan.name}`} className="text-sm">
             {plan.review_key ? (
-              <a
-                href={`/session/${encodeURIComponent(plan.review_key)}`}
+              <Link
+                to="/session/$key"
+                params={{ key: plan.review_key }}
                 className={`${linkClass} break-all`}
               >
                 {plan.title || basename(plan.name)}
-              </a>
+              </Link>
             ) : (
               <span className="break-all text-fg">{plan.title || basename(plan.name)}</span>
             )}
@@ -127,12 +138,15 @@ const NotificationsPanel = memo(function NotificationsPanel() {
       link={<PageLink to="/notifications">All notifications</PageLink>}
     >
       {isError ? empty('Could not load the notifications.') : null}
+      {!data && !isError ? empty('Loading the recent notifications…') : null}
       {read.isError ? (
         <p role="alert" className="text-danger">
           {read.error.message}
         </p>
       ) : null}
-      {data && items.length === 0 ? empty('No notifications.') : null}
+      {data && items.length === 0
+        ? empty('No notifications yet. They appear when an error is logged or a data set fills up.')
+        : null}
       <ul className="flex flex-col gap-2">
         {items.map((n) => (
           <li key={n.id} className={`flex items-start gap-2 text-sm ${n.read ? 'text-muted' : 'text-fg'}`}>
@@ -159,13 +173,21 @@ const NotificationsPanel = memo(function NotificationsPanel() {
   );
 });
 
-/** Errors, plans and notifications at a glance, above the features and sessions. */
-export const Overview = memo(function Overview() {
+/** Errors, plans and notifications at a glance, folded away under the features and sessions until opened. */
+export const Overview = memo(function Overview({ open = false }: { open?: boolean }) {
   return (
-    <div className="grid gap-4 px-6 pb-4 lg:grid-cols-3">
-      <ErrorsPanel />
-      <PlansPanel />
-      <NotificationsPanel />
-    </div>
+    <details open={open} className="group mx-6 mb-12 rounded-lg border border-line">
+      <summary className="cursor-pointer px-3 py-2 font-semibold text-fg focus-visible:outline-2 focus-visible:outline-accent">
+        <h2 className="inline text-lg">Overview</h2>{' '}
+        <span className="text-sm font-normal text-muted">
+          newest errors, plans and notifications
+        </span>
+      </summary>
+      <div className="grid gap-4 p-3 lg:grid-cols-3">
+        <ErrorsPanel />
+        <PlansPanel />
+        <NotificationsPanel />
+      </div>
+    </details>
   );
 });

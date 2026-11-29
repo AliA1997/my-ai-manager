@@ -7,7 +7,7 @@ export function LogsSkeleton() {
     <>
       <PageHeader title="Claude session logs" />
       <main>
-        <SkeletonRows label="Loading the transcript" rows={6} />
+        <SkeletonRows label="Loading Claude sessions and the transcript…" rows={6} />
       </main>
     </>
   );

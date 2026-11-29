@@ -56,6 +56,17 @@ export class DataHub {
     return true;
   }
 
+  /** Marks every unread notification as read; returns how many changed. */
+  markAllRead() {
+    let n = 0;
+    for (const doc of this.store("notifications").all()) {
+      if (doc.body?.read) continue;
+      this.store("notifications").put(doc.id, { text: doc.text, filter: doc.filter, createdAt: doc.createdAt, body: { ...doc.body, read: true } });
+      n++;
+    }
+    return n;
+  }
+
   /** Call after adding records to `domain`: applies the configured deletion rule when the threshold is reached. */
   enforce(domain) {
     if (!RETAINED.includes(domain)) return;

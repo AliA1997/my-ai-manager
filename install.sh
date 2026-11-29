@@ -1,19 +1,12 @@
 #!/bin/sh
 # see-plan installer for macOS and Linux. Never needs root, sudo or admin rights: everything goes under $HOME.
 #   curl -fsSL https://github.com/AliA1997/my-lavish/releases/latest/download/install.sh | sh
-#   wget -qO-  https://github.com/AliA1997/my-lavish/releases/latest/download/install.sh | sh
-# Options (after `sh -s --` when piped):
-#   --install-skill        also copy the Claude Code skill to ~/.claude/skills/my-lavish
-#   --version vX.Y.Z       a specific release instead of the latest
-#   --dir <path>           install folder (default ~/.see-plan/bin; also SEE_PLAN_INSTALL_DIR)
-#   --from-file <archive>  install a see-plan-<os>-<arch>.tar.gz you downloaded yourself (no network)
-#   --sums <SHA256SUMS>    the checksum file to check --from-file against (optional, recommended)
-#   --no-modify-path       do not add the folder to your shell profile
-# Behind a company proxy: HTTPS_PROXY / https_proxy are used by curl and wget. A company CA bundle:
-#   SEE_PLAN_CA_BUNDLE=/path/ca.pem (passed to curl --cacert / wget --ca-certificate).
+#   ... | sh -s -- --install-skill      (also copy the Claude Code skill to ~/.claude/skills/my-lavish)
+#   ... | sh -s -- --version 4.3.1      (a pinned release; or set SEE_PLAN_VERSION=4.3.1)
+# Downloads the latest (or pinned) release, checks it against SHA256SUMS, and installs to ~/.see-plan/bin.
 set -eu
 
-VERSION="latest"
+VERSION="${SEE_PLAN_VERSION:-latest}"
 INSTALL_SKILL="${SEE_PLAN_INSTALL_SKILL:-0}"
 INSTALL_DIR="${SEE_PLAN_INSTALL_DIR:-$HOME/.see-plan/bin}"
 FROM_FILE=""
@@ -23,18 +16,9 @@ CA="${SEE_PLAN_CA_BUNDLE:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --install-skill) INSTALL_SKILL=1 ;;
-    --version|--dir|--from-file|--sums)
-      [ $# -ge 2 ] || { echo "$1 needs a value (try --help)" >&2; exit 2; }
-      case "$1" in
-        --version) VERSION="$2" ;;
-        --dir) INSTALL_DIR="$2" ;;
-        --from-file) FROM_FILE="$2" ;;
-        --sums) SUMS_FILE="$2" ;;
-      esac
-      shift ;;
-    --no-modify-path) MODIFY_PATH=0 ;;
-    -h|--help) sed -n '2,14p' "$0" 2>/dev/null || echo "see the header of install.sh"; exit 0 ;;
-    *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
+    --version) [ $# -ge 2 ] || { echo "--version needs a value, like --version 4.3.1" >&2; exit 2; }; VERSION="$2"; shift ;;
+    --version=*) VERSION="${1#--version=}" ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
@@ -42,6 +26,8 @@ done
 fail() { echo "see-plan install: $*" >&2; exit 1; }
 
 REPO="https://github.com/AliA1997/my-lavish/releases"
+# Release tags are v<semver>; accept 4.3.1 or v4.3.1.
+case "$VERSION" in latest|v*) ;; *) VERSION="v$VERSION" ;; esac
 if [ "$VERSION" = "latest" ]; then BASE="$REPO/latest/download"; else BASE="$REPO/download/$VERSION"; fi
 
 case "$(uname -s)" in
@@ -78,23 +64,9 @@ if [ -z "$TMP" ] || [ ! -w "$TMP" ]; then
 fi
 trap 'rm -rf "$TMP"' EXIT
 
-download() { # url dest
-  if command -v curl >/dev/null 2>&1; then
-    if [ -n "$CA" ]; then curl -fsSL --retry 3 --cacert "$CA" "$1" -o "$2"; else curl -fsSL --retry 3 "$1" -o "$2"; fi
-  elif command -v wget >/dev/null 2>&1; then
-    if [ -n "$CA" ]; then wget -q --tries=3 --ca-certificate="$CA" -O "$2" "$1"; else wget -q --tries=3 -O "$2" "$1"; fi
-  else
-    fail "neither curl nor wget is installed. Download $ASSET and SHA256SUMS from $REPO in a browser, then run: sh install.sh --from-file $ASSET --sums SHA256SUMS"
-  fi
-}
-
-sha256() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
-  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
-  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 "$1" | awk '{print $NF}'
-  else echo ""
-  fi
-}
+echo "Downloading $ASSET ($VERSION) ..."
+curl -fsSL "$BASE/$ASSET" -o "$TMP/$ASSET"
+curl -fsSL "$BASE/SHA256SUMS" -o "$TMP/SHA256SUMS"
 
 if [ -n "$FROM_FILE" ]; then
   [ -f "$FROM_FILE" ] || fail "--from-file: $FROM_FILE not found"

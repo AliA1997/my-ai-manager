@@ -242,12 +242,48 @@ export function toQueued(raw: unknown, output?: string): QueuedPrompt | null {
   return item;
 }
 
-export function anchorLabel(p: Pick<QueuedPrompt, 'tag' | 'selector'>): string {
-  if (p.tag === 'text') return 'text selection';
+const TAG_NAMES: Record<string, string> = {
+  h1: 'Heading',
+  h2: 'Heading',
+  h3: 'Heading',
+  h4: 'Heading',
+  h5: 'Heading',
+  h6: 'Heading',
+  p: 'Paragraph',
+  li: 'List item',
+  ul: 'List',
+  ol: 'List',
+  tr: 'Table row',
+  td: 'Table cell',
+  th: 'Table header',
+  table: 'Table',
+  img: 'Image',
+  figure: 'Figure',
+  pre: 'Code block',
+  code: 'Code',
+  blockquote: 'Quote',
+  a: 'Link',
+  section: 'Section',
+  svg: 'Diagram',
+};
+
+/** "Heading", "Paragraph"… for an element's tag; unknown tags are shown as they are. */
+export const tagName = (tag: string): string => TAG_NAMES[tag.toLowerCase()] ?? tag;
+
+/** At most `max` characters of an element's text on one line, with an ellipsis when cut. */
+export function snippet(text: string, max = 60): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+/** What a queued note is about, for people: the element's kind and its text. The selector still goes to the agent. */
+export function anchorLabel(p: Pick<QueuedPrompt, 'tag' | 'selector'> & { text?: string }): string {
+  if (p.tag === 'text') return 'Text selection';
   if (p.tag === 'chat' || !p.tag) return '';
   if (p.tag === LOG_TAG) return 'Claude log entry';
   if (p.tag === 'plan') return 'Whole plan';
-  return `${p.tag} ${p.selector || ''}`;
+  const words = snippet(p.text ?? '');
+  return words ? `${tagName(p.tag)}: “${words}”` : tagName(p.tag);
 }
 
 // ---- outputs and revisions -------------------------------------------------
@@ -347,8 +383,8 @@ export function connectionText(
       return `Started in tmux window ${window}; attach with tmux select-window -t ${window}. ${elapsed}`;
     case 'stuck':
       return launch?.mode === 'tmux'
-        ? `Claude hasn't started polling. Open the tmux window ${window}: it may be asking to trust this folder, to log in, or to allow see-plan.`
-        : `Claude hasn't started polling. Check the Claude window: it may be asking to trust this folder, to log in, or to allow see-plan.${
+        ? `Claude hasn't started polling. Open the tmux window ${window}: it may be asking to trust this folder, to log in, or to allow the see command.`
+        : `Claude hasn't started polling. Check the Claude window: it may be asking to trust this folder, to log in, or to allow the see command.${
             launch?.reasons.length
               ? ` Opened with ${launch.strategy || launch.mode}${reasonsText(launch.reasons)}.`
               : ''

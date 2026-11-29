@@ -32,6 +32,23 @@ const up = () =>
     });
   });
 
+/** `npm start -- --force` ends a see server this checkout does not own without asking. */
+const FORCE = process.argv.includes("--force");
+
+/** y/N on a terminal; "no" when there is no terminal to ask. */
+function confirm(question) {
+  if (!process.stdin.isTTY) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    process.stdout.write(question);
+    process.stdin.setEncoding("utf8");
+    process.stdin.once("data", (answer) => {
+      process.stdin.pause();
+      resolve(/^y(es)?$/i.test(String(answer).trim()));
+    });
+    process.stdin.resume();
+  });
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The see-plan server process holding the port, when `see stop` could not reach it (another state folder). */
@@ -67,13 +84,22 @@ if (await up()) {
   run([BIN, "stop"]);
   for (let i = 0; i < 30 && (await up()); i++) await sleep(100);
   if (await up()) {
-    // stop could not reach it (it was started with another state folder): end that see process.
+    // stop could not reach it (another state folder, or another user's server): never kill it without consent.
     const pid = seePlanPidOnPort();
-    if (pid) kill(pid);
-    for (let i = 0; i < 30 && (await up()); i++) await sleep(100);
+    if (pid) {
+      console.log(`A see server this checkout does not own (pid ${pid}) is using port ${PORT}; \`see stop\` could not reach it.`);
+      console.log(`To keep it running, start this one on another port instead: MY_LAVISH_PORT=4389 npm start`);
+      if (FORCE || (await confirm(`End process ${pid}? [y/N] `))) {
+        kill(pid);
+        for (let i = 0; i < 30 && (await up()); i++) await sleep(100);
+      } else {
+        console.log(`Left pid ${pid} running. Re-run with --force to end it, or set MY_LAVISH_PORT.`);
+        process.exit(1);
+      }
+    }
   }
   if (await up()) {
-    console.log(`Port ${PORT} is still in use by another program. Free it, or set MY_LAVISH_PORT to another port.`);
+    console.log(`Port ${PORT} is still in use by another program. Free it, or run with another port: MY_LAVISH_PORT=4389 npm start`);
     process.exit(1);
   }
 }

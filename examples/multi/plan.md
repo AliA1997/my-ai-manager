@@ -3,7 +3,7 @@
 One review with several outputs. Open it with:
 
 ```
-see-plan open examples/multi/plan.md examples/multi/flow.mmd examples/multi/prototype.html examples/multi/screenshot.svg examples/multi/results.csv
+see open examples/multi/plan.md examples/multi/flow.mmd examples/multi/prototype.html examples/multi/screenshot.svg examples/multi/results.csv
 ```
 
 ## Steps

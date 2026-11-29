@@ -260,6 +260,10 @@ const env = {
   MY_LAVISH_NO_OPEN: "1",
   MY_LAVISH_SERVER_WINDOW: "hidden", // CI never opens windows (3.13)
   MY_LAVISH_ERROR_LOG: path.join(stateDir, "claude-errors", "error-log.json"),
+  // Errors live in the SQLite data folder; without this each run wrote into the repo's data/ and reruns saw duplicates.
+  MY_LAVISH_DATA_DIR: path.join(stateDir, "data"),
+  USE_PINECONE: "",
+  PINECONE_API_KEY: "",
   CLAUDE_CONFIG_DIR: claudeDir,
 };
 
@@ -298,8 +302,8 @@ try {
     }
   }
   clearTimeout(timer);
-  fs.rmSync(workDir, { recursive: true, force: true });
-  fs.rmSync(stateDir, { recursive: true, force: true });
+  fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); // Windows: the stopped server can hold docstore.sqlite open for a moment
+  fs.rmSync(stateDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); // Windows: the stopped server can hold docstore.sqlite open for a moment
 }
 
 if (failure) {

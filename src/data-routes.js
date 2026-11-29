@@ -36,7 +36,7 @@ export function registerDataRoutes(app, { hub, refusedCrossSite, requireSameOrig
   });
 
   app.put("/api/data/config", (req, res) => {
-    if (!requireSameOrigin(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Settings must come from a see-plan page"));
+    if (!requireSameOrigin(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Settings must come from a My AI Manager page"));
     const result = hub.setConfig(req.body);
     if (!result.ok) return res.status(400).json(errorBody("VALIDATION_ERROR", result.error));
     res.json({ config: result.config });
@@ -56,19 +56,31 @@ export function registerDataRoutes(app, { hub, refusedCrossSite, requireSameOrig
   });
 
   app.post("/api/notifications/read", (req, res) => {
-    if (!requireSameOrigin(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Must come from a see-plan page"));
+    if (!requireSameOrigin(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Must come from a My AI Manager page"));
     const id = req.body?.id;
     if (typeof id !== "string" || !hub.markRead(id)) return res.status(404).json(errorBody("NOT_FOUND", "No such notification"));
     res.json({ ok: true });
   });
 
+  app.post("/api/notifications/read-all", (req, res) => {
+    if (!requireSameOrigin(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Must come from a My AI Manager page"));
+    res.json({ ok: true, marked: hub.markAllRead() });
+  });
+
   // Downloading is what allows the "download then delete" rule to delete: it deletes exactly what was sent.
+  // It deletes, so it is a POST from a My AI Manager page (a <form method="post"> works: the browser sends Origin).
   app.get("/api/data/:domain/export", (req, res) => {
-    if (refusedCrossSite(req, res)) return;
+    res.set("Allow", "POST");
+    res.status(405).json(errorBody("METHOD_NOT_ALLOWED", "Download-then-delete is a POST now (it deletes what it sends): use POST /api/data/:domain/export from a My AI Manager page."));
+  });
+
+  app.post("/api/data/:domain/export", (req, res) => {
+    if (!requireSameOrigin(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Downloads must come from a My AI Manager page"));
     const { domain } = req.params;
     if (!DOMAINS.includes(domain) || domain === "notifications") return res.status(404).json(errorBody("NOT_FOUND", "Unknown data domain"));
     const { ids, json } = hub.exportDomain(domain);
-    res.set("Content-Disposition", `attachment; filename="see-plan-${domain}.json"`);
+    res.set("Content-Disposition", `attachment; filename="my-ai-manager-${domain}.json"`);
+    res.set("Cache-Control", "no-store");
     res.type("application/json");
     res.once("finish", () => {
       if (hub.store(domain).pendingDownload) hub.finishDownload(domain, ids);

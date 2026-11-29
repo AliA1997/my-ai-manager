@@ -4,13 +4,14 @@ import { rootRoute } from './routes/__root';
 import { errorsRoute } from './routes/errors';
 import { helpRoute } from './routes/help';
 import { homeRoute } from './routes/home';
-import { logsRoute } from './routes/logs';
+import { logsAliasRoute, logsRoute } from './routes/logs';
 import { notificationsRoute } from './routes/notifications';
 import { sessionRoute } from './routes/session';
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
   logsRoute,
+  logsAliasRoute,
   errorsRoute,
   notificationsRoute,
   sessionRoute,

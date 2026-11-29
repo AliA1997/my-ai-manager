@@ -23,6 +23,45 @@ function step(msg) {
   console.log(`build-sea: ${msg}`);
 }
 
+/**
+ * Optional release signing, only when the secrets are in the environment (the release workflow passes them);
+ * without them it says so and skips. Windows: Authenticode with signtool (WINDOWS_CERT_PFX_BASE64,
+ * WINDOWS_CERT_PASSWORD). macOS: codesign with a Developer ID (APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD,
+ * APPLE_SIGN_IDENTITY), then notarize when APPLE_ID, APPLE_TEAM_ID and APPLE_APP_PASSWORD are set too.
+ */
+function signRelease() {
+  const env = process.env;
+  const tmp = fs.mkdtempSync(path.join(DIST, ".sign-"));
+  try {
+    if (process.platform === "win32") {
+      if (!env.WINDOWS_CERT_PFX_BASE64 || !env.WINDOWS_CERT_PASSWORD) return step("authenticode: skipped (no WINDOWS_CERT_PFX_BASE64 / WINDOWS_CERT_PASSWORD)");
+      const pfx = path.join(tmp, "cert.pfx");
+      fs.writeFileSync(pfx, Buffer.from(env.WINDOWS_CERT_PFX_BASE64, "base64"));
+      step("authenticode: signing");
+      execFileSync("signtool", ["sign", "/fd", "SHA256", "/tr", "http://timestamp.digicert.com", "/td", "SHA256", "/f", pfx, "/p", env.WINDOWS_CERT_PASSWORD, exe], { stdio: "inherit" });
+    } else if (process.platform === "darwin") {
+      if (!env.APPLE_CERT_P12_BASE64 || !env.APPLE_CERT_PASSWORD || !env.APPLE_SIGN_IDENTITY) return step("codesign: Developer ID skipped (no APPLE_CERT_P12_BASE64 / APPLE_CERT_PASSWORD / APPLE_SIGN_IDENTITY); ad-hoc signature kept");
+      const p12 = path.join(tmp, "cert.p12");
+      const keychain = path.join(tmp, "sign.keychain-db");
+      fs.writeFileSync(p12, Buffer.from(env.APPLE_CERT_P12_BASE64, "base64"));
+      execFileSync("security", ["create-keychain", "-p", "see-sign", keychain]);
+      execFileSync("security", ["unlock-keychain", "-p", "see-sign", keychain]);
+      execFileSync("security", ["import", p12, "-k", keychain, "-P", env.APPLE_CERT_PASSWORD, "-T", "/usr/bin/codesign"]);
+      execFileSync("security", ["set-key-partition-list", "-S", "apple-tool:,apple:", "-s", "-k", "see-sign", keychain]);
+      execFileSync("security", ["list-keychains", "-d", "user", "-s", keychain]);
+      step("codesign: Developer ID");
+      execFileSync("codesign", ["--force", "--options", "runtime", "--timestamp", "--keychain", keychain, "--sign", env.APPLE_SIGN_IDENTITY, exe], { stdio: "inherit" });
+      if (!env.APPLE_ID || !env.APPLE_TEAM_ID || !env.APPLE_APP_PASSWORD) return step("notarize: skipped (no APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD)");
+      const zip = path.join(tmp, "see-plan.zip");
+      execFileSync("ditto", ["-c", "-k", "--keepParent", exe, zip]);
+      step("notarize: submitting (waits for Apple)");
+      execFileSync("xcrun", ["notarytool", "submit", zip, "--apple-id", env.APPLE_ID, "--team-id", env.APPLE_TEAM_ID, "--password", env.APPLE_APP_PASSWORD, "--wait"], { stdio: "inherit" });
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
 
@@ -78,6 +117,8 @@ await inject(exe, "NODE_SEA_BLOB", fs.readFileSync(blob), {
   ...(process.platform === "darwin" ? { machoSegmentName: "NODE_SEA" } : {}),
 });
 if (process.platform === "darwin") execFileSync("codesign", ["--sign", "-", exe], { stdio: "inherit" });
+
+signRelease();
 
 step("third-party licenses");
 execFileSync(process.execPath, [path.join(ROOT, "scripts", "third-party-licenses.js"), "--out", path.join(DIST, "THIRD_PARTY_LICENSES.txt"), "--node"], { stdio: "inherit", cwd: ROOT });

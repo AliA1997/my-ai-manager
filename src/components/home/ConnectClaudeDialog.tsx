@@ -65,10 +65,10 @@ export function ConnectClaudeDialog({ dialogRef: ref }: Props) {
         ) : start.isSuccess ? (
           <>
             <span aria-hidden="true" className="size-2.5 animate-pulse rounded-full bg-accent" />
-            Claude is starting. This closes by itself when it connects.
+            Claude is reading the session. This closes by itself when it connects.
           </>
         ) : (
-          'This opens Claude Code for you.'
+          ''
         )}
       </p>
       {manual ? (

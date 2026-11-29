@@ -1,4 +1,5 @@
 import { memo, useRef, useState, type KeyboardEvent } from 'react';
+import { isTypingTarget } from '../../lib/session-ui';
 import { useDocumentEvent } from '../../lib/subscribe';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useSessionContext } from './useSession';
@@ -17,8 +18,9 @@ export const Composer = memo(function Composer() {
   const confirmRef = useRef<HTMLDialogElement>(null);
   const locked = s.ended || s.ui.sending;
   const unsent = s.queue.length + (text.trim() ? 1 : 0);
+  const typed = text.trim() !== '';
 
-  // Escape and a click elsewhere close the menu; Ctrl+I switches the mode from anywhere on the page.
+  // Escape and a click elsewhere close the menu; Ctrl+I switches the mode, except while typing in a field.
   useDocumentEvent('click', (event) => {
     if (menu && !(event.target instanceof Element && event.target.closest('[data-more]'))) setMenu(false);
   });
@@ -27,7 +29,8 @@ export const Composer = memo(function Composer() {
       (event.ctrlKey || event.metaKey) &&
       !event.altKey &&
       !event.shiftKey &&
-      event.key.toLowerCase() === 'i'
+      event.key.toLowerCase() === 'i' &&
+      !isTypingTarget(event.target)
     ) {
       event.preventDefault();
       s.toggleAnnotate();
@@ -35,10 +38,16 @@ export const Composer = memo(function Composer() {
     if (event.key === 'Escape') setMenu(false);
   });
 
+  /** The typed text moves into the queue as the send starts, so it is never lost; a second send waits its turn. */
   const submit = (end: boolean): void => {
-    const typed = text;
+    if (s.ended) return;
+    if (s.ui.sending) {
+      s.hint('Still sending the last batch; your text stays in the box until it is done.');
+      return;
+    }
+    const message = text;
     setText('');
-    void s.send(typed, end);
+    void s.send(message, end);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -54,10 +63,7 @@ export const Composer = memo(function Composer() {
   };
   const commentOnPlan = (): void => {
     setMenu(false);
-    if (!text.trim()) {
-      s.hint('Type your comment on the whole plan first, then choose this again.');
-      return;
-    }
+    if (!typed) return;
     s.enqueue({ prompt: text, tag: 'plan', selector: '', text: '' });
     setText('');
     s.hint('Queued as a comment on the whole plan.');
@@ -82,12 +88,14 @@ export const Composer = memo(function Composer() {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={s.ended}
+          disabled={s.ended || s.ui.viewing !== null}
           aria-pressed={s.annotate}
           title={
-            s.annotate
-              ? 'Clicks take notes. Switch to Interact to use the page (Ctrl+I).'
-              : 'Clicks go to the page. Alt-click still takes a note (Ctrl+I).'
+            s.ui.viewing
+              ? 'An older revision is read-only. Go back to the latest to leave notes.'
+              : s.annotate
+                ? 'Clicks take notes. Switch to Interact to use the page (Ctrl+I).'
+                : 'Clicks go to the page. Alt-click still takes a note (Ctrl+I).'
           }
           onClick={s.toggleAnnotate}
           className={button}
@@ -112,12 +120,21 @@ export const Composer = memo(function Composer() {
               role="menu"
               className="absolute bottom-full left-0 z-10 mb-1 flex w-56 flex-col rounded-md border border-line bg-surface p-1 shadow-lg"
             >
-              <button type="button" role="menuitem" autoFocus onClick={commentOnPlan} className={menuItem}>
+              <button
+                type="button"
+                role="menuitem"
+                autoFocus={typed}
+                disabled={!typed}
+                title={typed ? undefined : 'Type your comment in the message box first.'}
+                onClick={commentOnPlan}
+                className={menuItem}
+              >
                 Comment on the whole plan
               </button>
               <button
                 type="button"
                 role="menuitem"
+                autoFocus={!typed}
                 disabled={locked}
                 onClick={() => confirmEnd(true)}
                 className={menuItem}
@@ -142,7 +159,7 @@ export const Composer = memo(function Composer() {
           onClick={() => submit(false)}
           className="ml-auto rounded-md bg-accent px-3 py-1 font-medium text-accent-fg hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
         >
-          Send to Agent
+          {s.ui.sending ? 'Sending…' : 'Send to Agent'}
         </button>
       </div>
       <p
@@ -154,6 +171,7 @@ export const Composer = memo(function Composer() {
       </p>
       <ConfirmDialog
         dialogRef={confirmRef}
+        variant={ending === 'send' ? 'accent' : 'danger'}
         title={ending === 'send' ? 'Send and end the session?' : 'End the session?'}
         text={
           ending === 'send'

@@ -1,6 +1,27 @@
 # Changelog
 
-## [Unreleased] - planned for a later release
+## [Unreleased]
+
+Fixes from the UX review: keyboard annotation, tighter security headers, readable CLI help and rewritten docs. Not breaking, except that `see prune` now asks for `--yes` before it removes anything.
+
+### Added
+- **Keyboard annotation.** Tab into the page, move between elements with Tab or the arrow keys, and press Enter to comment on the focused one. Ctrl+I (Cmd+I) still toggles **Mode: Interact**.
+- **Readable `see --help`,** grouped by task (core loop, multi-file, features, errors, diagnostics, server) with the flags and environment variables. `see <command> --help` explains one command; `--json` keeps the agent form.
+- **`-v` / `-V`** print the version, and a mistyped command or flag gets a "did you mean …?" suggestion.
+- **Pinned installs:** `SEE_PLAN_VERSION` picks the release the installers download.
+- **CONTRIBUTING.md** (setup, checks, standards, source layout), **examples/README.md**, a pull request template and a bug report template.
+
+### Changed
+- **`see prune`** lists the sessions it would remove; `--yes` removes them.
+- **Sign-in page** uses the app's design and no longer shows anything about your sessions before you sign in. Sign out says it signed out only this browser and points to `see logout` for every browser.
+- **README** reorganised: one quick start for the installed `see`, a full CLI reference (every command and flag), one "Where data lives" section that says `data/errors` (SQLite) is the current error store, Security, Troubleshooting and Upgrading sections, and a table of contents. Node.js 22.13+ is stated everywhere.
+- **Skill:** read `see design` and the playbooks once per session, end finished reviews with `see end`, and stop (without treating it as approval) when a poll says `status: ended`.
+
+### Fixed
+- **Security headers:** every response sends `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cross-Origin-Resource-Policy: same-origin`. Plan pages run sandboxed with a CSP that limits their network requests to the see server. The "pages not built" page has its own strict CSP.
+- **README:** bare `see` opens the dashboard (the old table said it never opens a browser); the Windows runtime folder is `%LOCALAPPDATA%\see-plan\run`; all nine playbooks are listed.
+
+### Still planned
 
 The rest of the 2026-11-03 plan (`docs/superpowers/plans/2026-11-03-logs-sessions-plans-fixes.md`, Tasks 2–4): log hand-off, session management and plan management. Its stage inference for plan folders and its Claude-session cache shipped early (0.3.0, and again in 3.2.0).
 
