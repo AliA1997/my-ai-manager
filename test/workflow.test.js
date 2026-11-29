@@ -207,8 +207,7 @@ test("dashboard, session list, archive, prune, and home events", async (t) => {
   const home = await fetch(c.baseUrl + "/");
   assert.equal(home.status, 200);
   const html = await home.text();
-  assert.ok(html.includes('id="features"') && html.includes('src="/home-client.js"'));
-  for (const asset of ["home-client.js", "home.css"]) assert.equal((await fetch(`${c.baseUrl}/${asset}`)).status, 200);
+  assert.ok(html.includes('id="root"') && html.includes('src="/app/main.js"'), "the dashboard is the React shell");
   const list = await c.get("/api/sessions");
   assert.deepEqual(Object.keys(list.sessions[0]).sort(), ["agent", "ended_by", "file", "key", "stage", "stage_source", "status", "updated_at", "url", "workflow_id"]);
 
@@ -252,7 +251,7 @@ test("the four-stage workflow: gating, approve advances, verification can send b
   const planKey = created.key;
   const launched = await (await c.post(`/api/${planKey}/connect-claude`, {})).json();
   const prompt = c.launches[0].prompt;
-  assert.ok(prompt.startsWith("[see-plan · auth · Plan] "), prompt);
+  assert.ok(prompt.startsWith("[see · auth · Plan] "), prompt);
   assert.match(prompt, /auth\.requirements\.md/);
   assert.match(prompt, /--stage plan/);
   assert.match(prompt, /Do not start the next stage yourself/);
@@ -294,7 +293,7 @@ test("the four-stage workflow: gating, approve advances, verification can send b
   void interKey;
   const implKey = skipped.next_key;
   await (await c.post(`/api/${implKey}/connect-claude`, {})).json();
-  assert.ok(c.launches.at(-1).prompt.startsWith("[see-plan · auth · Implementation] "));
+  assert.ok(c.launches.at(-1).prompt.startsWith("[see · auth · Implementation] "));
   assert.match(c.launches.at(-1).prompt, /auth\.progress\.html/);
 
   // Implementation approved → verification; verification rejects → back to implementation with feedback.
