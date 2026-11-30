@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
-Fixes from the UX review: keyboard annotation, tighter security headers, readable CLI help and rewritten docs. Not breaking, except that `see prune` now asks for `--yes` before it removes anything.
+### Still planned
+
+The rest of the 2026-11-03 plan (`docs/superpowers/plans/2026-11-03-logs-sessions-plans-fixes.md`, Tasks 2–4): log hand-off, session management and plan management. Its stage inference for plan folders and its Claude-session cache shipped early (0.3.0, and again in 3.2.0).
+
+## [4.3.2] - 2026-11-29
+
+Fixes from the UX review (keyboard annotation, tighter security headers, readable CLI help, rewritten docs) and easier installs on locked-down Linux (no admin, proxies, offline). Not breaking, except that `see prune` now asks for `--yes` before it removes anything.
 
 ### Added
 - **Keyboard annotation.** Tab into the page, move between elements with Tab or the arrow keys, and press Enter to comment on the focused one. Ctrl+I (Cmd+I) still toggles **Mode: Interact**.
@@ -10,33 +16,24 @@ Fixes from the UX review: keyboard annotation, tighter security headers, readabl
 - **`-v` / `-V`** print the version, and a mistyped command or flag gets a "did you mean …?" suggestion.
 - **Pinned installs:** `SEE_PLAN_VERSION` picks the release the installers download.
 - **CONTRIBUTING.md** (setup, checks, standards, source layout), **examples/README.md**, a pull request template and a bug report template.
+- **Offline install:** `--from-file <archive> --sums SHA256SUMS` for machines where github.com is blocked.
+- **Linux arm64 build** in every release.
 
 ### Changed
 - **`see prune`** lists the sessions it would remove; `--yes` removes them.
 - **Sign-in page** uses the app's design and no longer shows anything about your sessions before you sign in. Sign out says it signed out only this browser and points to `see logout` for every browser.
 - **README** reorganised: one quick start for the installed `see`, a full CLI reference (every command and flag), one "Where data lives" section that says `data/errors` (SQLite) is the current error store, Security, Troubleshooting and Upgrading sections, and a table of contents. Node.js 22.13+ is stated everywhere.
 - **Skill:** read `see design` and the playbooks once per session, end finished reviews with `see end`, and stop (without treating it as approval) when a poll says `status: ended`.
-
-### Fixed
-- **Security headers:** every response sends `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cross-Origin-Resource-Policy: same-origin`. Plan pages run sandboxed with a CSP that limits their network requests to the see server. The "pages not built" page has its own strict CSP.
-- **README:** bare `see` opens the dashboard (the old table said it never opens a browser); the Windows runtime folder is `%LOCALAPPDATA%\see-plan\run`; all nine playbooks are listed.
-
-### Still planned
-
-The rest of the 2026-11-03 plan (`docs/superpowers/plans/2026-11-03-logs-sessions-plans-fixes.md`, Tasks 2–4): log hand-off, session management and plan management. Its stage inference for plan folders and its Claude-session cache shipped early (0.3.0, and again in 3.2.0).
-
-## [Unreleased] - install on locked-down Linux
-
-Easier installs on locked-down Linux machines (no admin, company proxies, blocked downloads). Not breaking.
-
-### Changed
 - **`install.sh` never needs root** and now works with `wget` when `curl` is missing, checks with `sha256sum`, `shasum` or `openssl`, and falls back to a temp folder in `$HOME` when `/tmp` is not writable.
-- **Offline install:** `--from-file <archive> --sums SHA256SUMS` for machines where github.com is blocked.
 - **`--dir <path>`** (or `SEE_PLAN_INSTALL_DIR`) for a home folder that can't run programs; the installer runs the binary once and explains a noexec mount if it fails.
 - **Proxies and company CAs:** clear hints on a failed download; `SEE_PLAN_CA_BUNDLE` is passed to curl or wget.
 - **glibc check:** systems older than glibc 2.28 (RHEL/CentOS 7) get a clear message instead of a binary that can't start.
 - **PATH is added for you** in your shell profile (`--no-modify-path` to skip), as the README already promised.
-- **Linux arm64 build** in every release.
+
+### Fixed
+- **Security headers:** every response sends `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cross-Origin-Resource-Policy: same-origin`. Plan pages run sandboxed with a CSP that limits their network requests to the see server. The "pages not built" page has its own strict CSP.
+- **README:** bare `see` opens the dashboard (the old table said it never opens a browser); the Windows runtime folder is `%LOCALAPPDATA%\see-plan\run`; all nine playbooks are listed.
+- **`install.sh`:** the offline (`--from-file`, `--sums`), `--dir` and `--no-modify-path` options now work, and online installs no longer fail before the download helper runs.
 
 ## [4.3.1] - 2026-11-26
 

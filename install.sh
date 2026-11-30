@@ -18,12 +18,34 @@ while [ $# -gt 0 ]; do
     --install-skill) INSTALL_SKILL=1 ;;
     --version) [ $# -ge 2 ] || { echo "--version needs a value, like --version 4.3.1" >&2; exit 2; }; VERSION="$2"; shift ;;
     --version=*) VERSION="${1#--version=}" ;;
+    --from-file) [ $# -ge 2 ] || { echo "--from-file needs a path" >&2; exit 2; }; FROM_FILE="$2"; shift ;;
+    --sums) [ $# -ge 2 ] || { echo "--sums needs a path" >&2; exit 2; }; SUMS_FILE="$2"; shift ;;
+    --dir) [ $# -ge 2 ] || { echo "--dir needs a path" >&2; exit 2; }; INSTALL_DIR="$2"; shift ;;
+    --no-modify-path) MODIFY_PATH=0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
 
 fail() { echo "see-plan install: $*" >&2; exit 1; }
+
+# curl, or wget when curl is missing; SEE_PLAN_CA_BUNDLE trusts a company CA.
+download() {
+  if command -v curl >/dev/null 2>&1; then
+    if [ -n "$CA" ]; then curl -fsSL --cacert "$CA" "$1" -o "$2"; else curl -fsSL "$1" -o "$2"; fi
+  elif command -v wget >/dev/null 2>&1; then
+    if [ -n "$CA" ]; then wget -q --ca-certificate="$CA" -O "$2" "$1"; else wget -q -O "$2" "$1"; fi
+  else
+    fail "neither curl nor wget is installed"
+  fi
+}
+# Prints the SHA-256 of $1, or nothing when no tool is available.
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 "$1" | awk '{print $NF}'
+  fi
+}
 
 REPO="https://github.com/AliA1997/my-lavish/releases"
 # Release tags are v<semver>; accept 4.3.1 or v4.3.1.
@@ -64,18 +86,16 @@ if [ -z "$TMP" ] || [ ! -w "$TMP" ]; then
 fi
 trap 'rm -rf "$TMP"' EXIT
 
-echo "Downloading $ASSET ($VERSION) ..."
-curl -fsSL "$BASE/$ASSET" -o "$TMP/$ASSET"
-curl -fsSL "$BASE/SHA256SUMS" -o "$TMP/SHA256SUMS"
-
+ASSET_NAME="$ASSET" # always check against this platform's entry, even if the archive was renamed
 if [ -n "$FROM_FILE" ]; then
   [ -f "$FROM_FILE" ] || fail "--from-file: $FROM_FILE not found"
   cp "$FROM_FILE" "$TMP/$ASSET"
-  [ -n "$SUMS_FILE" ] && cp "$SUMS_FILE" "$TMP/SHA256SUMS"
-  ASSET_NAME="$(basename "$FROM_FILE")"
+  if [ -n "$SUMS_FILE" ]; then
+    [ -f "$SUMS_FILE" ] || fail "--sums: $SUMS_FILE not found"
+    cp "$SUMS_FILE" "$TMP/SHA256SUMS"
+  fi
 else
-  ASSET_NAME="$ASSET"
-  echo "Downloading $ASSET ..."
+  echo "Downloading $ASSET ($VERSION) ..."
   if ! download "$BASE/$ASSET" "$TMP/$ASSET"; then
     fail "download failed from $BASE/$ASSET.
   - Behind a company proxy? export HTTPS_PROXY=http://proxy.host:port and run again.
