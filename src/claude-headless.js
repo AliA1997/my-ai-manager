@@ -48,12 +48,14 @@ export const NOT_SIGNED_IN = /not logged in|not signed in|\/login\b|invalid api 
 export function runHeadlessTurn({ claudePath, sessionId, resume = false, prompt, cwd, timeoutMs = TURN_TIMEOUT_MS }, { spawnFn = spawn, platform = process.platform } = {}) {
   return new Promise((resolve, reject) => {
     // claude.cmd needs a shell on Windows; every argument here is a fixed flag or a UUID, so that is safe.
-    const child = spawnFn(claudePath, headlessArgs({ sessionId, resume }), {
+    // The shell joins the command line unquoted, so quote the path (e.g. C:\Program Files\...\claude.cmd).
+    const useShell = platform === "win32" && isCmdShim(claudePath);
+    const child = spawnFn(useShell ? `"${claudePath}"` : claudePath, headlessArgs({ sessionId, resume }), {
       cwd,
       env: process.env,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-      ...(platform === "win32" && isCmdShim(claudePath) ? { shell: true } : {}),
+      ...(useShell ? { shell: true } : {}),
     });
     let out = "";
     let err = "";
