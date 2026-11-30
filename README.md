@@ -11,7 +11,7 @@ This is a small re-implementation of the core loop of [lavish-axi](https://githu
 - [What problems it solves](#what-problems-it-solves)
 - [Install](#install)
 - [Quick start](#quick-start)
-- [Connect Claude: create a token](#connect-claude-create-a-token)
+- [Connect Claude: sign in](#connect-claude-sign-in)
 - [Leaving notes, with a mouse or the keyboard](#leaving-notes-with-a-mouse-or-the-keyboard)
 - [Use it from an agent](#use-it-from-an-agent)
 - [Run a feature through four stages](#run-a-feature-through-four-stages)
@@ -67,7 +67,7 @@ To work on see itself from a clone, follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 A browser is needed only for the human side; use `--no-open` to skip launching it.
 
-**WSL (Ubuntu on Windows):** install with the `sh` one-liner _inside_ WSL and keep your projects in the WSL home (`~/projects`), not under `/mnt/c`: file watching and live reload are unreliable there. The page opens in your Windows browser (`wslview`, then `explorer.exe`); if neither works, see prints a link to paste. **Connect Claude** runs Claude headless inside WSL with your token; no window opens.
+**WSL (Ubuntu on Windows):** install with the `sh` one-liner _inside_ WSL and keep your projects in the WSL home (`~/projects`), not under `/mnt/c`: file watching and live reload are unreliable there. The page opens in your Windows browser (`wslview`, then `explorer.exe`); if neither works, see prints a link to paste. **Connect Claude** runs Claude headless inside WSL with your Claude Code login; no window opens.
 
 ## Quick start
 
@@ -105,42 +105,36 @@ see stop              # stops the background server (any later command starts it
 
 `see --help` lists every command, and the dashboard's **Help** page (`/help`) shows the same list. For a bigger example, open `examples/plan.html`; the [examples README](examples/README.md) explains each file.
 
-## Connect Claude: create a token
+## Connect Claude: sign in
 
-Connect Claude needs one thing: a **Claude token**. Copy and run:
+Connect Claude uses the Claude Code login on the computer where the server runs. There is no token to create or paste. Sign in once with your company's Claude account (enterprise SSO):
 
 ```sh
 # 1. Install Claude Code (skip if `claude --version` works)
 npm install -g @anthropic-ai/claude-code
 
-# 2. Create a long-lived token: signs in through your browser, then prints sk-ant-oat01-...
-claude setup-token
+# 2. Sign in with your company's Claude account (opens your browser), then type /exit
+claude
 ```
 
-Then save it, either in the **Connect Claude** dialog (paste it under _Claude token_ and press **Save**) or from a terminal:
+If Claude is not signed in, Connect Claude reports `CLAUDE_NOT_SIGNED_IN` with the same steps. see passes its environment to `claude` unchanged and never adds credentials, so any login Claude Code already supports (enterprise SSO, an API key, Bedrock or Vertex settings) also works.
 
-```sh
-see claude-token set      # paste the token, then Ctrl+D (Windows: Ctrl+Z, Enter)
-see claude-token status   # "set", and whether it came from the file or CLAUDE_CODE_OAUTH_TOKEN
-see claude-token clear    # forget it
-```
-
-The token is stored in the state folder (`claude-oauth-token`, readable only by you) and is never sent back to the page. If `CLAUDE_CODE_OAUTH_TOKEN` is set where the server runs, it wins over the saved file.
+Full details: [docs/connecting-claude.md](docs/connecting-claude.md).
 
 **How the connection works.** There is no terminal window and no polling:
 
-- Connect Claude starts a headless conversation: `claude -p --output-format json --session-id <uuid> --permission-mode acceptEdits`, signed in with the token through `CLAUDE_CODE_OAUTH_TOKEN`. The prompt goes on stdin, never on a command line.
+- Connect Claude starts a headless conversation: `claude -p --output-format json --session-id <uuid> --permission-mode acceptEdits`, signed in with the local `claude` login. The prompt goes on stdin, never on a command line.
 - Each batch of feedback you send from the page runs the next turn (`--resume <uuid>`). Claude's reply appears in the chat when the turn ends. Feedback sent during a turn waits for the next one. A failed turn puts your notes back.
 - The server listens to **every** Claude session on the computer: one recursive file watch on `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`). Each transcript change is pushed to open pages on `/api/claude-events` (Server-Sent Events), so the Claude log updates the moment Claude writes.
 - `acceptEdits` lets Claude edit files in the repo. Anything else it asks for (shell commands, web) is denied, because nobody is there to approve it. see never passes a permission-bypass flag.
 
 **What it costs.** Be clear about what you are spending:
 
-| | Token method (Connect Claude) |
+| | Connect Claude |
 |---|---|
 | What runs | one `claude -p` turn per batch of feedback, plus one to open the session |
-| Billing with a Pro/Max token | counts toward your plan's usage limits; **nothing is billed per token** |
-| Billing with an API key instead | pay-as-you-go, at the "API price" shown |
+| Billing on your company's Claude plan | counts toward the plan's usage limits; **nothing is billed per token** |
+| Billing if Claude Code uses an API key | pay-as-you-go, at the "API price" shown |
 | Where you see it | the **Claude usage** panel on each review: turns, tokens in (including cache reads), tokens out, the last turn, and the API-equivalent price; plus the whole transcript's totals |
 | API | `GET /api/<key>/usage` returns the same numbers |
 
@@ -253,12 +247,12 @@ Every command is `see <command>`; `see-plan <command>` works the same.
 
 A mistyped command or flag gets a "did you mean …?" suggestion. Every output includes a `next_step` telling the agent what to do next.
 
-**Staying connected.** Connect Claude does not poll (see [Connect Claude: create a token](#connect-claude-create-a-token)). Other agents can still use `see poll`: it returns about every **1 min 50 s** with `reconnect: true` (under Claude Code's 120 s Bash timeout), and the agent runs it again. Presence stays connected for a 20 s grace period between polls.
+**Staying connected.** Connect Claude does not poll (see [Connect Claude: sign in](#connect-claude-sign-in)). Other agents can still use `see poll`: it returns about every **1 min 50 s** with `reconnect: true` (under Claude Code's 120 s Bash timeout), and the agent runs it again. Presence stays connected for a 20 s grace period between polls.
 
 ## Working with Claude from the page
 
-- **Connection card** at the top of the panel shows one state at a time: _No agent connected_ (with **Connect Claude**, and **Resume last session** when there is an earlier Claude conversation), _working on your feedback_ (a headless turn is running), and _connected — waiting for your feedback_. Connect Claude is disabled until a Claude token is saved.
-- **Connect Claude** runs Claude headless with your token, in the plan's repo root, with a labeled prompt (`[see · <feature> · <Stage>] …`). No terminal opens. See [Connect Claude: create a token](#connect-claude-create-a-token) for the token, the commands it runs, and what it costs.
+- **Connection card** at the top of the panel shows one state at a time: _No agent connected_ (with **Connect Claude**, and **Resume last session** when there is an earlier Claude conversation), _working on your feedback_ (a headless turn is running), and _connected — waiting for your feedback_.
+- **Connect Claude** runs Claude headless with your Claude Code login, in the plan's repo root, with a labeled prompt (`[see · <feature> · <Stage>] …`). No terminal opens. See [Connect Claude: sign in](#connect-claude-sign-in) for signing in, the commands it runs, and what it costs.
 - **Claude usage** panel, under the card: turns, tokens in and out, the last turn, and the API-equivalent price for this review, plus the whole transcript's totals. If a turn fails (for example, the token was refused), the panel says why.
 - **Session feedback** (on the card): 👍/👎, categories (_Wrong direction_, _Too slow_, _Broke something_, _Ignored my notes_, _Great job_) and a note. It reaches the agent on its next poll and is logged to `feedback.jsonl` in the state folder.
 - **Approve / Request changes** sit above the composer for plans and staged sessions. Approve ends the session as _approved_ (and, in a feature, opens the next stage). **⋯ More** holds _Comment on the whole plan_, _Send & End_ and _End session_; ending asks first. After a session ends, **Resume (keep history)** reopens it and **Start fresh** clears the chat (earlier rounds stay under _Previous rounds_).
@@ -371,7 +365,6 @@ None are required; the defaults work out of the box. Set them only to change the
 | `MY_LAVISH_DATA_DIR`        | `data/` in the folder the server starts from | The `data/` folder (errors, notifications, sessions, plans, `config.json`); also where a pre-4.2 `error-log.json` is looked for                                                                          |
 | `MY_LAVISH_ERROR_LOG`       | `<platform data folder>/error-log.json`      | A pre-4.2 `error-log.json` to import once (wins over `MY_LAVISH_DATA_DIR` for this file)                                                                                                                 |
 | `MY_LAVISH_SERVER_WINDOW`   | `auto`                                       | `auto`, `window`, `tmux` or `hidden`: how a started server is shown                                                                                                                                      |
-| `CLAUDE_CODE_OAUTH_TOKEN`   | unset                                        | A Claude token for Connect Claude. Wins over the one saved with `see claude-token set` or the dialog                                                                                                      |
 | `MY_LAVISH_LAUNCHER`        | `auto`                                       | No longer used by **Connect Claude** (it runs headless). Previously chose how it started Claude: `auto` (a terminal on a desktop, tmux inside tmux, else a command to copy), `terminal`, `tmux`, `copy` (always show the command), or `off` (hide Connect Claude)   |
 | `MY_LAVISH_TERMINAL`        | unset                                        | Your own terminal for Connect Claude and the server window: a JSON array of strings with `"{cmd...}"` exactly once, such as `["wezterm","start","--","{cmd...}"]`. Never a shell string                  |
 | `MY_LAVISH_ALLOWED_HOSTS`   | unset                                        | Extra exact host names (comma-separated) for a port forwarder. The token is still required                                                                                                               |

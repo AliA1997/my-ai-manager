@@ -302,8 +302,8 @@ try {
     }
   }
   clearTimeout(timer);
-  fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
-  fs.rmSync(stateDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); // Windows: the stopped server can hold docstore.sqlite open for a moment
+  fs.rmSync(stateDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); // Windows: the stopped server can hold docstore.sqlite open for a moment
 }
 
 if (failure) {

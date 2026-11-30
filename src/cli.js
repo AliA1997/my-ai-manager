@@ -15,7 +15,6 @@ import { canOpenBrowser, detectEnvironment, envHeader } from "./environment.js";
 import { serverSpawnArgs } from "./assets.js";
 import { VERSION } from "./version.js";
 import { pathRows, readConfig, resolvePaths } from "./paths.js";
-import { claudeEnv, clearClaudeToken, readClaudeToken, saveClaudeToken } from "./claude-token.js";
 import { startServerProcess } from "./server-launcher.js";
 import { createToken, loadBrowserKey, rotateBrowserKey, readRuntimeFile, removeRuntimeFile, writeRuntimeFile } from "./auth.js";
 import { createConsoleLog } from "./console-log.js";
@@ -64,7 +63,7 @@ export function closest(word, candidates) {
   return best;
 }
 
-export const COMMAND_WORDS = ["open", "add", "remove", "poll", "reply", "end", "status", "stage", "feature", "prune", "stop", "logout", "claude-token", "dashboard", "logs", "error-logs", "errors", "server", "paths", "url", "migrate", "design", "playbook"];
+export const COMMAND_WORDS = ["open", "add", "remove", "poll", "reply", "end", "status", "stage", "feature", "prune", "stop", "logout", "dashboard", "logs", "error-logs", "errors", "server", "paths", "url", "migrate", "design", "playbook"];
 
 /** The usage line(s) of a command word, for errors that should show how to call it. */
 function usageOf(cmd) {
@@ -1041,27 +1040,6 @@ async function cmdLogout(io) {
   return { ok: true, signed_out: "all browsers", server: "stopped", next_step: "All browsers signed out; run `see url` to sign in again." };
 }
 
-
-/** `see claude-token [status|set|clear]`: the token Connect Claude gives each Claude window. `set` reads stdin only. */
-async function cmdClaudeToken(action = "status", io) {
-  const { stateDir } = configOf(io.env);
-  if (action === "set") {
-    const file = await saveClaudeToken(stateDir, await readStdin());
-    return { ok: true, saved: file, next_step: "Click Connect Claude; new Claude windows use this token (no server restart needed)." };
-  }
-  if (action === "clear") {
-    await clearClaudeToken(stateDir);
-    const { source } = await readClaudeToken(stateDir, io.env);
-    return { ok: true, cleared: true, ...(source === "env" ? { note: "CLAUDE_CODE_OAUTH_TOKEN is still set in this environment" } : {}), next_step: "Claude windows now use the local `claude` login." };
-  }
-  if (action === "status") {
-    const { token, source } = await readClaudeToken(stateDir, io.env);
-    return token
-      ? { token: "set", source, next_step: "Click Connect Claude. Run `see claude-token clear` to stop using it." }
-      : { token: "none", next_step: "Run `claude setup-token`, then run `see claude-token set`, paste the token and end input (Ctrl+D; on Windows Ctrl+Z then Enter). It is read from stdin so it stays out of shell history." };
-  }
-  throw new CliError("VALIDATION_ERROR", `unknown action "${action}"`, "Use `see claude-token status`, `set` or `clear`.");
-}
 const SERVER_MODES = new Set(["window", "tmux", "hidden"]);
 
 async function cmdServer(io) {
@@ -1088,8 +1066,6 @@ async function cmdServer(io) {
     rotateBrowserKey: () => rotateBrowserKey(stateDir, { onWarning: (m) => consoleLog.log(`warning: ${m}`) }),
     allowedHosts: allowedHostsOf(io.env),
     launcherConfig: launcherSettings(io.env, readConfig(paths)),
-    claudeEnv: () => claudeEnv(stateDir, io.env),
-    claudeTokenEnv: io.env,
     watchClaude: true,
     log: consoleLog.log,
     idleWarnings: true,
@@ -1527,7 +1503,6 @@ export async function run(argv, io = { stdout: process.stdout, stderr: process.s
     else if (first === "prune") result = await cmdPrune(flags, io);
     else if (first === "stop") result = await cmdStop(io);
     else if (first === "logout") result = await cmdLogout(io);
-    else if (first === "claude-token") result = await cmdClaudeToken(second, io);
     else if (first === "dashboard") result = await cmdDashboard(flags, io);
     else if (first === "logs") result = await cmdLogs(flags, io);
     else if (first === "error-logs") result = await cmdErrorLogs(flags, io);

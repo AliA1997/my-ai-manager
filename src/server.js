@@ -43,7 +43,6 @@ import { escapeHtml } from "./markdown.js";
 import { COOKIE_MAX_AGE_S, bearerOf, capFor, COOKIE_NAME, legacyCookieNameFor, cookieValueFor, createNonceStore, createToken, parseCookies, safeEqual, safeNext } from "./auth.js";
 import { scheduleIdleWarnings } from "./console-log.js";
 import { detectEnvironment, parseEnvHeader } from "./environment.js";
-import { clearClaudeToken, readClaudeToken, saveClaudeToken } from "./claude-token.js";
 
 export { PUBLIC_ASSETS };
 const ALLOWED_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -173,8 +172,6 @@ export function createServer({
   runTurn = runHeadlessTurn, // one headless `claude -p` turn (tests pass a fake)
   findClaudePath = findClaude,
   watchClaude = false, // the CLI turns it on: one recursive fs.watch on ~/.claude/projects, pushed on /api/claude-events
-  claudeTokenEnv = process.env, // where CLAUDE_CODE_OAUTH_TOKEN may already be set (it wins over the saved file)
-  claudeEnv = async () => ({}), // extra env for Claude windows (CLAUDE_CODE_OAUTH_TOKEN from `see claude-token set`), read per click
   idleWarnings = false, // S4: log the idle countdown at 5 min and 1 min (the server window shows it)
 }) {
   let cancelIdleWarnings = null;
@@ -262,8 +259,7 @@ export function createServer({
         broadcastPresence(key, { force: true });
         let turn;
         try {
-          const { token } = await readClaudeToken(stateDir, claudeTokenEnv);
-          turn = await runTurn({ claudePath: h.claudePath, sessionId: h.sessionId, resume: h.started, prompt: message, cwd: h.cwd, token });
+          turn = await runTurn({ claudePath: h.claudePath, sessionId: h.sessionId, resume: h.started, prompt: message, cwd: h.cwd });
         } catch (e) {
           if (taken) await store.queuePrompts(key, { prompts: taken.prompts, dom_snapshot: taken.dom_snapshot }, { restore: true }).catch(() => {});
           log(`Claude turn failed: ${e.message}`);
@@ -1723,48 +1719,8 @@ export function createServer({
         claude_session_id: id ?? null,
         headless: h ? usageSummary(h) : null,
         transcript: file && watcher ? await watcher.usage(id, file) : null,
-        billing: "With a subscription token (claude setup-token), turns count toward your Claude plan's usage limits; nothing is charged per token. api_equivalent_usd is what the same tokens would cost on the pay-as-you-go API.",
+        billing: "Turns run with the local `claude` login. On a Claude plan (enterprise, team, Pro, Max) they count toward the plan's usage limits; nothing is charged per token. api_equivalent_usd is what the same tokens would cost on the pay-as-you-go API.",
       });
-    } catch (e) {
-      next(e);
-    }
-  });
-
-  // The Claude token (`claude setup-token`) for Connect Claude windows. Never sent back to the page: only set or none.
-  const tokenStatus = async () => {
-    const { token, source } = await readClaudeToken(stateDir, claudeTokenEnv);
-    return { token: token ? "set" : "none", ...(source ? { source } : {}) };
-  };
-  app.get("/api/claude-token", async (req, res, next) => {
-    try {
-      if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
-      res.json(await tokenStatus());
-    } catch (e) {
-      next(e);
-    }
-  });
-  app.put("/api/claude-token", async (req, res, next) => {
-    try {
-      if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
-      if (!req.is("application/json")) return res.status(415).json(errorBody("UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json"));
-      try {
-        await saveClaudeToken(stateDir, req.body?.token);
-      } catch (e) {
-        if (e.code === "VALIDATION_ERROR") return res.status(400).json(errorBody(e.code, e.message));
-        throw e;
-      }
-      log("Claude token saved");
-      res.json({ ok: true, ...(await tokenStatus()) });
-    } catch (e) {
-      next(e);
-    }
-  });
-  app.delete("/api/claude-token", async (req, res, next) => {
-    try {
-      if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
-      await clearClaudeToken(stateDir);
-      log("Claude token removed");
-      res.json({ ok: true, ...(await tokenStatus()) });
     } catch (e) {
       next(e);
     }
@@ -1827,9 +1783,7 @@ export function createServer({
         }
         sessionId = id;
       }
-      // Token only: no terminal window, no poll loop, no fallback to a local login.
-      const { token } = await readClaudeToken(stateDir, claudeTokenEnv);
-      if (!token) return res.status(409).json(errorBody("TOKEN_REQUIRED", "Save a Claude token first: run `claude setup-token` and paste the token in Connect Claude."));
+      // No terminal window and no poll loop: headless turns signed in with the local `claude` login.
       const claudePath = await findClaudePath({ platform: process.platform }).catch(() => null);
       if (!claudePath) return res.status(424).json(errorBody("CLAUDE_NOT_FOUND", "Could not find `claude` on PATH. Install Claude Code first."));
       pendingLaunch.set(key, Date.now()); // set before any await below so a double click cannot start two runs

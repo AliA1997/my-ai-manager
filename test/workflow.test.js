@@ -20,7 +20,6 @@ async function setup(t, opts = {}) {
   const launches = [];
   const make = () => createServer({
     store: new SessionStore(stateDir), stateDir, port: 0, version: "0.2.0", presenceGraceMs: 0,
-    claudeTokenEnv: { CLAUDE_CODE_OAUTH_TOKEN: "tok" },
     findClaudePath: async () => "claude",
     runTurn: async (args) => { launches.push(args); return { text: "", usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, api_equivalent_usd: null } }; },
     ...opts,

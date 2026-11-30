@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Drives one feature through Plan → Interrogation → Implementation → Verification against a throwaway
-// in-process server, with a fake token and fake headless Claude turns (no real Claude). Prints WORKFLOW SMOKE OK.
+// in-process server, with fake headless Claude turns (no real Claude). Prints WORKFLOW SMOKE OK.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,8 +22,6 @@ const srv = createServer({
   port: 0,
   version: "smoke",
   presenceGraceMs: 0,
-  // Connect Claude now requires a saved token; a fake one keeps the smoke off any real Claude.
-  claudeTokenEnv: { CLAUDE_CODE_OAUTH_TOKEN: "smoke-token" },
   findClaudePath: async () => "claude",
   // The fake headless turn: records the message and replies, as `claude -p` would.
   runTurn: async (args) => {

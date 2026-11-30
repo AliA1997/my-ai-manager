@@ -14,8 +14,8 @@ export function CopyCode({ code, label }: { code: string; label: string }) {
     );
   };
   return (
-    <div className="relative mt-2 rounded-md border border-line bg-page">
-      <pre tabIndex={0} className="overflow-x-auto p-3 pr-20 font-mono text-sm select-all focus-visible:outline-2 focus-visible:outline-accent" aria-label={label}>
+    <div className="relative mt-2 min-w-0 rounded-md border border-line bg-page">
+      <pre tabIndex={0} className="overflow-x-auto p-3 pr-20 font-mono text-sm select-all" aria-label={label}>
         <code>{code}</code>
       </pre>
       <button
@@ -32,9 +32,9 @@ export function CopyCode({ code, label }: { code: string; label: string }) {
   );
 }
 
-/** The two commands that create a Claude token. Shared by the dialog and the Help page. */
-export const SETUP_TOKEN_SNIPPET = `# 1. Install Claude Code (skip if \`claude --version\` works)
+/** The commands that sign Claude Code in. Shared by the dialog and the Help page. */
+export const CLAUDE_LOGIN_SNIPPET = `# 1. Install Claude Code (skip if \`claude --version\` works)
 npm install -g @anthropic-ai/claude-code
 
-# 2. Create a long-lived token: signs in through your browser, then prints sk-ant-oat01-...
-claude setup-token`;
+# 2. Sign in with your company's Claude account (opens your browser), then type /exit
+claude`;

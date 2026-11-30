@@ -1,7 +1,6 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { type RefObject, type SyntheticEvent } from 'react';
 import { sendJson } from '../../lib/api';
-import { ClaudeTokenForm, tokenStatusQuery } from './ClaudeTokenForm';
 
 type Props = {
   /** The page opens it again from the "Connect Claude" button. */
@@ -26,7 +25,6 @@ export async function connect(): Promise<Connected> {
  */
 export function ConnectClaudeDialog({ dialogRef: ref }: Props) {
   const start = useMutation({ mutationFn: connect });
-  const hasToken = useQuery(tokenStatusQuery).data?.token === 'set';
   // Runs on each draw: it opens the dialog in the browser whenever it is not open.
   const setRef = (node: HTMLDialogElement | null): void => {
     ref.current = node;
@@ -54,10 +52,10 @@ export function ConnectClaudeDialog({ dialogRef: ref }: Props) {
       <button
         type="button"
         onClick={() => start.mutate()}
-        disabled={start.isPending || !hasToken}
+        disabled={start.isPending}
         className="mb-4 w-full rounded-md bg-accent px-4 py-3 text-base font-semibold text-accent-fg hover:opacity-90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
-        {start.isPending ? 'Starting Claude...' : hasToken ? 'Connect Claude' : 'Save a Claude token first'}
+        {start.isPending ? 'Starting Claude...' : 'Connect Claude'}
       </button>
       <p role="status" aria-live="polite" className="flex items-center gap-2 text-muted">
         {start.isError ? (
@@ -70,7 +68,7 @@ export function ConnectClaudeDialog({ dialogRef: ref }: Props) {
             Claude is reading the session. This closes by itself when it connects.
           </>
         ) : (
-          'Claude runs in the background with your token. No terminal window opens.'
+          ''
         )}
       </p>
       {manual ? (
@@ -78,7 +76,6 @@ export function ConnectClaudeDialog({ dialogRef: ref }: Props) {
           {manual}
         </p>
       ) : null}
-      <ClaudeTokenForm />
     </dialog>
   );
 }

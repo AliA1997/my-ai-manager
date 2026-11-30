@@ -1,4 +1,5 @@
-// Connect Claude, token only: each turn is one headless `claude -p` run, signed in with CLAUDE_CODE_OAUTH_TOKEN.
+// Connect Claude: each turn is one headless `claude -p` run, signed in with the local `claude` login
+// (for example an enterprise SSO login). The environment is passed through unchanged; see never injects credentials.
 // The first turn starts the conversation (--session-id), later turns continue it (--resume). Nothing polls:
 // the server runs a turn when feedback arrives, and the reply comes back when the run ends.
 import { spawn } from "node:child_process";
@@ -29,27 +30,29 @@ export function turnUsage(result) {
     output_tokens: u.output_tokens ?? 0,
     cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0,
     cache_read_input_tokens: u.cache_read_input_tokens ?? 0,
-    // What the same tokens would cost on the pay-as-you-go API. With a subscription token (claude setup-token)
-    // nothing is charged per token: the turn counts toward the plan's usage limits instead.
+    // What the same tokens would cost on the pay-as-you-go API. On a Claude plan (enterprise, team, Pro, Max)
+    // nothing is charged per token: the turn counts toward the plan's usage instead.
     api_equivalent_usd: typeof result?.total_cost_usd === "number" ? result.total_cost_usd : null,
     duration_ms: result?.duration_ms ?? null,
     num_turns: result?.num_turns ?? null,
   };
 }
 
+/** Messages Claude Code prints when it has no usable login. Word-bounded so "author" or "4031" do not match. */
+export const NOT_SIGNED_IN = /not logged in|not signed in|\/login\b|invalid api key|\bauthenticat|\bunauthori[sz]ed\b|\boauth token\b|\bcredentials?\b|\b40[13]\b/i;
+
 /**
- * Runs one turn. Resolves { text, session_id, usage } or rejects with TOKEN_REQUIRED, CLAUDE_FAILED or
- * CLAUDE_TIMEOUT. `token` is required: Connect Claude never falls back to a local login.
+ * Runs one turn. Resolves { text, session_id, usage } or rejects with CLAUDE_NOT_SIGNED_IN, CLAUDE_FAILED or
+ * CLAUDE_TIMEOUT. Uses whatever login `claude` already has on this computer.
  */
-export function runHeadlessTurn({ claudePath, sessionId, resume = false, prompt, cwd, token, timeoutMs = TURN_TIMEOUT_MS }, { spawnFn = spawn, platform = process.platform } = {}) {
-  if (!token) return Promise.reject(headlessError("TOKEN_REQUIRED", "Save a Claude token first (run `claude setup-token`)."));
+export function runHeadlessTurn({ claudePath, sessionId, resume = false, prompt, cwd, timeoutMs = TURN_TIMEOUT_MS }, { spawnFn = spawn, platform = process.platform } = {}) {
   return new Promise((resolve, reject) => {
     // claude.cmd needs a shell on Windows; every argument here is a fixed flag or a UUID, so that is safe.
     // The shell joins the command line unquoted, so quote the path (e.g. C:\Program Files\...\claude.cmd).
     const useShell = platform === "win32" && isCmdShim(claudePath);
     const child = spawnFn(useShell ? `"${claudePath}"` : claudePath, headlessArgs({ sessionId, resume }), {
       cwd,
-      env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token },
+      env: process.env,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       ...(useShell ? { shell: true } : {}),
@@ -77,7 +80,10 @@ export function runHeadlessTurn({ claudePath, sessionId, resume = false, prompt,
       }
       if (code !== 0 || !result || result.is_error) {
         const why = result?.result || err.trim().split("\n").pop() || `exit code ${code}`;
-        return reject(headlessError("CLAUDE_FAILED", /auth|login|token|401/i.test(why) ? `The Claude token was refused (${why}). Run \`claude setup-token\` again and save the new token.` : `Claude failed: ${why}`));
+        if (NOT_SIGNED_IN.test(why)) {
+          return reject(headlessError("CLAUDE_NOT_SIGNED_IN", `Claude is not signed in (${why}). Run \`claude\` in a terminal and sign in with your company's Claude account, then connect again.`));
+        }
+        return reject(headlessError("CLAUDE_FAILED", `Claude failed: ${why}`));
       }
       resolve({ text: String(result.result ?? ""), session_id: result.session_id ?? sessionId, usage: turnUsage(result) });
     });

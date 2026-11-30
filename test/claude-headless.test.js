@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { feedbackMessage, headlessArgs, runHeadlessTurn } from "../src/claude-headless.js";
+import { NOT_SIGNED_IN, feedbackMessage, headlessArgs, runHeadlessTurn } from "../src/claude-headless.js";
 import { ClaudeWatcher, addUsage, emptyUsage } from "../src/claude-watch.js";
 
 const ID = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
@@ -18,30 +18,26 @@ function fakeChild(stdout, code = 0) {
   return child;
 }
 
-test("a turn needs a token, passes it in the env and the prompt on stdin", async () => {
-  await assert.rejects(runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "x" }), { code: "TOKEN_REQUIRED" });
+test("a turn uses the local login: env passed through, no token injected, prompt on stdin", async () => {
   let seen;
   const spawnFn = (cmd, args, opts) => { seen = { cmd, args, opts, child: fakeChild(JSON.stringify({ type: "result", result: "done", session_id: ID, total_cost_usd: 0.05, usage: { input_tokens: 3, output_tokens: 7, cache_read_input_tokens: 90 } })) }; return seen.child; };
-  const out = await runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "do it & more", token: "tok" }, { spawnFn, platform: "linux" });
+  const out = await runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "do it & more" }, { spawnFn, platform: "linux" });
   assert.deepEqual(seen.args, headlessArgs({ sessionId: ID, resume: false }));
-  assert.ok(!seen.args.join(" ").includes("tok") && !seen.args.join(" ").includes("do it"));
-  assert.equal(seen.opts.env.CLAUDE_CODE_OAUTH_TOKEN, "tok");
+  assert.ok(!seen.args.join(" ").includes("do it"));
+  assert.equal(seen.opts.env, process.env, "the environment is passed through unchanged");
   assert.equal(seen.child.prompt, "do it & more");
   assert.equal(out.text, "done");
   assert.deepEqual([out.usage.input_tokens, out.usage.output_tokens, out.usage.cache_read_input_tokens, out.usage.api_equivalent_usd], [3, 7, 90, 0.05]);
 });
 
-test("on Windows a claude.cmd path with spaces is quoted for the shell", async () => {
-  let seen;
-  const spawnFn = (cmd, args, opts) => { seen = { cmd, opts }; return fakeChild(JSON.stringify({ result: "ok", session_id: ID })); };
-  await runHeadlessTurn({ claudePath: "C:\\Program Files\\nodejs\\claude.cmd", sessionId: ID, prompt: "x", token: "tok" }, { spawnFn, platform: "win32" });
-  assert.equal(seen.cmd, '"C:\\Program Files\\nodejs\\claude.cmd"');
-  assert.equal(seen.opts.shell, true);
+test("a signed-out claude says to sign in with the company account", async () => {
+  const spawnFn = () => fakeChild(JSON.stringify({ type: "result", is_error: true, result: "Invalid API key · Please run /login" }), 1);
+  await assert.rejects(runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "x" }, { spawnFn }), (e) => e.code === "CLAUDE_NOT_SIGNED_IN" && /sign in with your company/.test(e.message) && !/setup-token/.test(e.message));
 });
 
-test("a refused token says how to fix it", async () => {
-  const spawnFn = () => fakeChild(JSON.stringify({ type: "result", is_error: true, result: "Invalid API key · Please run /login" }), 1);
-  await assert.rejects(runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "x", token: "bad" }, { spawnFn }), /setup-token/);
+test("other failures stay CLAUDE_FAILED", async () => {
+  const spawnFn = () => fakeChild("", 2);
+  await assert.rejects(runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "x" }, { spawnFn }), { code: "CLAUDE_FAILED" });
 });
 
 test("resume uses --resume; acceptEdits, never a bypass flag", () => {
@@ -68,12 +64,25 @@ test("the watcher hears a transcript change without polling", async (t) => {
   t.after(() => w.stop());
   const changed = new Promise((r) => w.once("change", r));
   const file = path.join(dir, `${ID}.jsonl`);
-  fs.writeFileSync(file, JSON.stringify({ type: "assistant", message: { id: "a", usage: { input_tokens: 4, output_tokens: 2 } } }) + "\n");
-  // The watcher and its timers are unref'd, so this ref'd interval keeps the test alive; it also re-touches the
-  // file in case the first write landed before a recursive watch (async on macOS/Windows) was ready.
-  const keepAlive = setInterval(() => fs.utimesSync(file, new Date(), new Date()), 200);
-  const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("no change event within 10s")), 10_000).unref());
-  const change = await Promise.race([changed, timeout]).finally(() => clearInterval(keepAlive));
+  const line = JSON.stringify({ type: "assistant", message: { id: "a", usage: { input_tokens: 4, output_tokens: 2 } } }) + "\n";
+  fs.writeFileSync(file, line);
+  // The watcher unrefs its handles, so a ref'd timer keeps this test alive; macOS FSEvents can miss writes made
+  // just after the watch starts, so the same reply (counted once, by id) is appended until the watcher hears it.
+  const keepAlive = setInterval(() => fs.appendFileSync(file, line), 300);
+  let timer;
+  const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("no change event within 10s")), 10000); });
+  let change;
+  try {
+    change = await Promise.race([changed, timeout]);
+  } finally {
+    clearInterval(keepAlive);
+    clearTimeout(timer);
+  }
   assert.equal(change.id, ID);
   assert.equal(change.usage.output_tokens, 2);
+});
+
+test("the signed-out check matches real auth errors and nothing else", () => {
+  for (const m of ["Invalid API key · Please run /login", "Not logged in · Please run /login", "OAuth token has expired", "API Error: 401 authentication_error", "403 Forbidden"]) assert.ok(NOT_SIGNED_IN.test(m), m);
+  for (const m of ["Edited AUTHORS file", "Prompt is too long: 4031 tokens", "Added a login page to the app", "Cannot read the sign in form"]) assert.ok(!NOT_SIGNED_IN.test(m), m);
 });

@@ -305,7 +305,7 @@ export async function findRepoRoot(dir) {
  * and "copy" carries a command for the user to paste.
  */
 export async function launchClaude(
-  { file, cwd, sessionId, resume = false, prompt, feature, environment = null, config = {}, extraEnv = {} },
+  { file, cwd, sessionId, resume = false, prompt, feature, environment = null, config = {} },
   { spawnFn = spawn, platform = process.platform, findClaude: find = findClaude, which, tmpDir } = {},
 ) {
   if (!["win32", "darwin", "linux"].includes(platform)) {
@@ -326,24 +326,24 @@ export async function launchClaude(
     mode: "copy", strategy: "copy", strategy_reasons: why ? [...reasons, why] : reasons,
     command: copyCommand({ platform, cwd, claudePath, flag, sessionId, prompt: text }),
   });
-  if (strategy === "copy") return copy(extraEnv.CLAUDE_CODE_OAUTH_TOKEN ? "the saved Claude token is not in the copied command; run it where you are logged in, or set CLAUDE_CODE_OAUTH_TOKEN there" : undefined);
+  if (strategy === "copy") return copy();
   if (strategy === "tmux") {
     const t = buildTmuxLaunch({ argv: [claudePath, flag, sessionId, text], name: feature || launchLabel({ file }).split(" · ")[1], cwd, socket: environment?.tmux_socket ?? null, inTmux: Boolean(environment?.tmux) });
-    const ok = await spawnChecked(spawnFn, t.command, t.args, { cwd, env: { ...process.env, ...extraEnv }, detached: true, stdio: "ignore" });
+    const ok = await spawnChecked(spawnFn, t.command, t.args, { cwd, env: process.env, detached: true, stdio: "ignore" });
     if (!ok.spawned) return copy(`tmux could not start: ${ok.reason}`);
     return { mode: "tmux", strategy: "tmux", strategy_reasons: reasons, tmux_window: t.window };
   }
   // terminal
   let built;
   if (platform === "linux" && config.terminal) {
-    built = { command: config.terminal[0], args: expandTerminal(config.terminal, [claudePath, flag, sessionId, text]).slice(1), env: { ...process.env, ...extraEnv } };
+    built = { command: config.terminal[0], args: expandTerminal(config.terminal, [claudePath, flag, sessionId, text]).slice(1), env: process.env };
   } else {
     const terminal = platform === "linux" ? (process.env.TERMINAL && !/[\s;&|]/.test(process.env.TERMINAL) ? await (which ?? whichOf)(process.env.TERMINAL) : null) ?? await findTerminal(which ? { which } : {}) : undefined;
     const wt = platform === "linux" && !terminal && environment?.wsl ? await (which ?? whichOf)("wt.exe") : null;
     if (wt) {
-      built = { ...buildWslTerminalLaunch({ wt, distro: process.env.WSL_DISTRO_NAME, cwd, argv: [claudePath, flag, sessionId, text] }), env: { ...process.env, ...extraEnv } };
+      built = { ...buildWslTerminalLaunch({ wt, distro: process.env.WSL_DISTRO_NAME, cwd, argv: [claudePath, flag, sessionId, text] }), env: process.env };
     } else {
-      built = buildClaudeLaunch({ file, sessionId, claudePath, env: { ...process.env, ...extraEnv }, platform, resume, cwd, terminal, prompt: text });
+      built = buildClaudeLaunch({ file, sessionId, claudePath, env: process.env, platform, resume, cwd, terminal, prompt: text });
       if (built.copy) return copy(environment?.wsl ? "no terminal was found in WSL (Windows Terminal, wt.exe, is not reachable)" : "no terminal program was found");
     }
   }

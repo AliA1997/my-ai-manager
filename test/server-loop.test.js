@@ -937,24 +937,16 @@ test("claude-status reports how Connect Claude would launch", async (t) => {
   assert.equal((await fetch(`${baseUrl}/api/claude-status`, { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
 });
 
-test("claude-token: the page saves and removes it, and never gets it back", async (t) => {
-  const { baseUrl } = await setup(t, { claudeTokenEnv: {} });
-  const call = (method, body) => fetch(`${baseUrl}/api/claude-token`, { method, headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  assert.deepEqual(await (await fetch(`${baseUrl}/api/claude-token`)).json(), { token: "none" });
-  const saved = await (await call("PUT", { token: "sk-ant-oat01-secret" })).json();
-  assert.deepEqual(saved, { ok: true, token: "set", source: "file" });
-  assert.ok(!JSON.stringify(await (await fetch(`${baseUrl}/api/claude-token`)).json()).includes("secret"));
-  assert.equal((await call("PUT", { token: "has a space" })).status, 400);
-  assert.equal((await fetch(`${baseUrl}/api/claude-token`, { method: "PUT", headers: { "content-type": "application/json", "Sec-Fetch-Site": "cross-site" }, body: "{}" })).status, 403);
-  assert.deepEqual(await (await call("DELETE", {})).json(), { ok: true, token: "none" });
+test("the claude-token API is gone", async (t) => {
+  const { baseUrl } = await setup(t);
+  assert.equal((await fetch(`${baseUrl}/api/claude-token`)).status, 404);
 });
 
 // Headless Connect Claude: a fake runTurn stands in for `claude -p`.
-function headlessOpts({ token = "sk-ant-oat01-tok", fail = null } = {}) {
+function headlessOpts({ fail = null } = {}) {
   const calls = [];
   let release = null;
   const opts = {
-    claudeTokenEnv: token ? { CLAUDE_CODE_OAUTH_TOKEN: token } : {},
     findClaudePath: async () => "claude",
     runTurn: async (args) => {
       calls.push(args);
@@ -967,13 +959,13 @@ function headlessOpts({ token = "sk-ant-oat01-tok", fail = null } = {}) {
 }
 const until = async (check) => { for (let i = 0; i < 200 && !(await check()); i++) await new Promise((r) => setTimeout(r, 10)); };
 
-test("connect-claude without a token is refused, and nothing runs", async (t) => {
-  const h = headlessOpts({ token: null });
+test("connect-claude needs no token: it runs with the local login", async (t) => {
+  const h = headlessOpts();
   const { key, postJson } = await setup(t, h.opts);
   const res = await postJson(`/api/${key}/connect-claude`, {});
-  assert.equal(res.status, 409);
-  assert.equal((await res.json()).error.code, "TOKEN_REQUIRED");
-  assert.equal(h.calls.length, 0);
+  assert.equal(res.status, 200);
+  await until(() => h.calls.length === 1);
+  assert.equal(h.calls.length, 1);
 });
 
 test("connect-claude starts a headless session; feedback runs the next turn with no poll", async (t) => {
@@ -986,7 +978,7 @@ test("connect-claude starts a headless session; feedback runs the next turn with
   assert.match(body.claude_session_id, UUID);
   await until(() => h.calls.length === 1);
   const first = h.calls[0];
-  assert.deepEqual([first.sessionId, first.resume, first.token], [body.claude_session_id, false, "sk-ant-oat01-tok"]);
+  assert.deepEqual([first.sessionId, first.resume, "token" in first], [body.claude_session_id, false, false]);
   assert.ok(first.prompt.includes(await fs.promises.realpath(file)));
   assert.ok(!/see poll/.test(first.prompt), "the headless prompt never asks Claude to poll");
   await waitFor((m) => m.type === "usage" && m.total.turns === 1);
@@ -1008,13 +1000,13 @@ test("connect-claude starts a headless session; feedback runs the next turn with
 });
 
 test("a failed turn puts the notes back and reports the error", async (t) => {
-  const h = headlessOpts({ fail: "The Claude token was refused" });
+  const h = headlessOpts({ fail: "Claude is not signed in" });
   const { key, port, postJson } = await setup(t, h.opts);
   const { ws, waitFor } = await connectWs(port, key);
   t.after(() => ws.terminate());
   await postJson(`/api/${key}/connect-claude`, {});
   const err = await waitFor((m) => m.type === "agent-error");
-  assert.match(err.message, /refused/);
+  assert.match(err.message, /not signed in/);
   assert.equal((await postJson(`/api/${key}/connect-claude`, {})).status, 200, "a session that never started can be connected again");
 });
 
