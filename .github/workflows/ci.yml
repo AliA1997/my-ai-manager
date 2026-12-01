@@ -61,6 +61,16 @@ jobs:
           echo "$out" | grep -q '"opened": false'
           echo "$out" | grep -q '"mode": "hidden"'
           node bin/see-plan.js stop
+      - name: Check examples for external resource loads
+        run: node scripts/check-examples.js
+      - name: Open the multi-file example headless
+        run: |
+          unset CI DISPLAY WAYLAND_DISPLAY
+          export MY_LAVISH_STATE_DIR="$(mktemp -d)"
+          out="$(node bin/see-plan.js open examples/multi/plan.md examples/multi/flow.mmd examples/multi/prototype.html examples/multi/screenshot.svg examples/multi/results.csv --json)"
+          echo "$out"
+          echo "$out" | grep -q '"opened": false'
+          node bin/see-plan.js stop
 
   executable:
     runs-on: windows-latest

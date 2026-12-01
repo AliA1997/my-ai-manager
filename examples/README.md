@@ -29,3 +29,11 @@ A checkout redesign spread over five files. The page shows one tab per file; `pl
 | `results.csv`    | Text     | Funnel numbers per step. Click a row to comment on it                                                                              |
 
 Each note the agent receives carries `output.file`, so it knows which file to edit. Add or remove files while the review runs with `see add examples/multi/plan.md <file...>` and `see remove examples/multi/plan.md <output-id>`.
+
+## Keep everything inline
+
+Since 4.3.2, plan pages run under a sandbox Content Security Policy: they cannot load anything from a CDN or another external site (scripts, stylesheets, fonts, images, iframes), and can only make requests to the local see server. Put CSS, scripts and images inline in the file. `node scripts/check-examples.js` checks the files in this folder for external loads.
+
+## The dashboard
+
+Every review you open here also shows up in the dashboard, **My AI Manager** (the app's name since 4.3.1). Open it with `see dashboard` (or bare `see`).
