@@ -6,6 +6,19 @@
 
 The rest of the 2026-11-03 plan (`docs/superpowers/plans/2026-11-03-logs-sessions-plans-fixes.md`, Tasks 2–4): log hand-off, session management and plan management. Its stage inference for plan folders and its Claude-session cache shipped early (0.3.0, and again in 3.2.0).
 
+## [4.3.3] - 2026-12-02
+
+Refreshed examples and steadier automated checks. The app itself works the same as 4.3.2. Not breaking.
+
+### Changed
+- **examples/README.md** explains that plan pages can't load anything from other sites, so keep everything inline, and points to the My AI Manager dashboard (`see dashboard`).
+
+### Added
+- **Example checks:** CI fails if an example loads something from another site, and it now opens the multi-file example too.
+
+### Fixed
+- **Flaky speed test:** the session timing test no longer fails at random on busy CI machines.
+
 ## [4.3.2] - 2026-11-29
 
 Fixes from the UX review (keyboard annotation, tighter security headers, readable CLI help, rewritten docs) and easier installs on locked-down Linux (no admin, proxies, offline). Not breaking, except that `see prune` now asks for `--yes` before it removes anything.
