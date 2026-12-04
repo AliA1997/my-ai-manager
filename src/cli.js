@@ -372,6 +372,16 @@ async function connectTo(baseUrl, port, paths, health) {
   return { conn: { baseUrl, port, token: rt.data.token, pid: rt.data.pid, mode: rt.data.mode ?? "hidden" } };
 }
 
+/** True when release `a` is older than `b` (plain x.y.z only; anything else is never "older"). */
+export function isOlderRelease(a, b) {
+  const parse = (v) => /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v ?? ""))?.slice(1).map(Number);
+  const x = parse(a);
+  const y = parse(b);
+  if (!x || !y) return false;
+  const i = x.findIndex((n, k) => n !== y[k]);
+  return i >= 0 && x[i] < y[i];
+}
+
 /**
  * Returns { baseUrl, token, server: { started, mode, pid } }, starting the server when nothing answers /health.
  * `startServer` is injectable (tests); by default it opens the server window or starts it hidden (S1-S3, S7).
@@ -379,7 +389,12 @@ async function connectTo(baseUrl, port, paths, health) {
 export async function ensureServer(env, { startServer = defaultStartServer } = {}) {
   const { port, paths } = configOf(env);
   const baseUrl = `http://127.0.0.1:${port}`;
-  const first = await probeHealth(baseUrl);
+  let first = await probeHealth(baseUrl);
+  // After an upgrade the old release's server may still be running: stop it, so the new one starts below.
+  if (first.up && first.health?.app === APP && isOlderRelease(first.health.version, VERSION)) {
+    await cmdStop({ env }).catch(() => {}); // still up: handled below
+    first = await probeHealth(baseUrl);
+  }
   if (first.up) {
     const { conn, rt } = await connectTo(baseUrl, port, paths, first.health);
     if (!conn) throw tokenUnreadable(rt, paths, port);

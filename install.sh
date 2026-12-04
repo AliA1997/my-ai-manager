@@ -125,6 +125,8 @@ mkdir -p "$TMP/unpacked" "$INSTALL_DIR" || fail "cannot create $INSTALL_DIR. Pic
 [ -w "$INSTALL_DIR" ] || fail "$INSTALL_DIR is not writable. Pick a folder you own with --dir <path>."
 INSTALL_DIR="$(cd "$INSTALL_DIR" && pwd)" # absolute, so the PATH line works from any folder
 tar -xzf "$TMP/$ASSET" -C "$TMP/unpacked" || fail "could not unpack $ASSET_NAME (is it the right file for $os-$arch?)"
+# Remove the old program first, so a running or symlinked older release is replaced, not written through.
+[ ! -f "$TMP/unpacked/see-plan" ] || rm -f "$INSTALL_DIR/see-plan" "$INSTALL_DIR/see"
 for f in see-plan LICENSE NOTICE THIRD_PARTY_LICENSES.txt README.md; do
   [ -f "$TMP/unpacked/$f" ] && cp -f "$TMP/unpacked/$f" "$INSTALL_DIR/"
 done
@@ -147,7 +149,7 @@ fi
 
 echo "see $version_out installed to $INSTALL_DIR (see-plan still works)."
 case ":$PATH:" in
-  *":$INSTALL_DIR:"*) ;;
+  ":$INSTALL_DIR:"*) ;; # must be first, so an older copy (for example from npm) never wins
   *)
     shell_rc="$HOME/.profile"
     line="export PATH=\"$INSTALL_DIR:\$PATH\""
@@ -171,5 +173,11 @@ esac
 if [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qsi microsoft /proc/version; then
   echo "WSL detected. Keep your projects inside WSL (for example ~/projects), not under /mnt/c: file watching is unreliable there."
   echo "The page opens in your Windows browser. If it does not, run: see url"
+fi
+# A server from an older release may still be running.
+"$INSTALL_DIR/see" stop >/dev/null 2>&1 || echo "Could not stop a running server; run: see stop"
+if [ "${SEE_PLAN_NO_OPEN:-0}" != 1 ] && [ -z "${CI:-}" ]; then
+  echo "Opening the dashboard ..."
+  "$INSTALL_DIR/see-plan" </dev/null || echo "Could not open the dashboard; run: see"
 fi
 echo "Next: see --help"

@@ -55,6 +55,7 @@ curl -fsSL https://github.com/AliA1997/my-lavish/releases/latest/download/instal
 Open a new terminal (or run `exec $SHELL`), then run `see --version`.
 
 - **Also install the Claude Code skill** (`~/.claude/skills/my-lavish`): set `$env:SEE_PLAN_INSTALL_SKILL = "1"` before the PowerShell line, or append `-s -- --install-skill` to `sh`.
+- **Upgrading:** run the same line again. It replaces the older release, stops its server, puts `see` and `see-plan` first on your PATH, and opens the dashboard. Set `SEE_PLAN_NO_OPEN=1` to skip opening it.
 - **Pin a version** instead of taking the latest: set `SEE_PLAN_VERSION` to a release tag before the one-liner (`$env:SEE_PLAN_VERSION = "v4.3.1"` in PowerShell, `curl … | SEE_PLAN_VERSION=v4.3.1 sh`), or pass `--version v4.3.1` to `install.sh` (`-Version v4.3.1` to `install.ps1`). To pin the installer script too, download it from the tag: `https://github.com/AliA1997/my-lavish/releases/download/v4.3.1/install.sh`.
 
 **2. Manual download.** Get `see-plan-<platform>.zip` or `.tar.gz` from [Releases](https://github.com/AliA1997/my-lavish/releases), [check it against `SHA256SUMS`](#checking-a-download), and put `see` on your PATH. Builds: Windows x64, Linux x64, macOS arm64, macOS x64.
@@ -379,6 +380,7 @@ None are required; the defaults work out of the box. Set them only to change the
 | `SEE_PLAN_REPORTER`         | your OS user name                            | The name stored with each error sent to Pinecone                                                                                                                                                         |
 | `SEE_PLAN_INSTALL_SKILL`    | unset                                        | Installers only: `1` also installs the Claude Code skill                                                                                                                                                 |
 | `SEE_PLAN_VERSION`          | `latest`                                     | Installers only: the release tag to install, such as `v4.3.1`                                                                                                                                            |
+| `SEE_PLAN_NO_OPEN` | unset | Installers only: `1` = do not open the dashboard after installing |
 
 Example (PowerShell): `$env:MY_LAVISH_PORT = "5000"; see examples/plan.html`
 Example (bash): `MY_LAVISH_PORT=5000 see examples/plan.html`
@@ -455,7 +457,7 @@ see opens the Windows browser through `wslview`, then `explorer.exe`; if both fa
 - **From 3.2 or earlier.** Older versions used `~/.my-lavish-axi` and `~/claude-errors/error-log.json`. While those exist and the new folders don't, see keeps using them, so nothing is lost; bare `see` then prints `legacy_paths: run see migrate`. `see migrate --dry-run` shows what would move; `see migrate` stops the server, copies the data, checks it (the JSON parses, the session and record counts match), and renames the old ones to `*.migrated-<date>`. It never deletes them, and it refuses when the new location already has data.
 - **From 4.1 or earlier.** Errors are imported from `error-log.json` into `data/errors` on the first start of 4.2 or later; the JSON file is left in place. Node installs need Node.js 22.13+ (`node:sqlite`).
 - **From 0.1.** The command was renamed; run `npm unlink -g my-lavish-axi` once.
-- **Installed binary.** Run the installer again (pin a version with `SEE_PLAN_VERSION`). See [CHANGELOG.md](CHANGELOG.md) for what changed.
+- **Installed binary.** Run the installer again; it replaces the older release and stops its server (pin a version with `SEE_PLAN_VERSION`). See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Contributing
 

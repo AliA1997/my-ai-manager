@@ -203,7 +203,7 @@ export const commandInfo = (name) => COMMANDS.find((c) => c.name === name);
 export function humanHelp(version) {
   const width = 36;
   const heads = { "<file>": "see <file.html|file.md>", feature: "see feature start|status", errors: "see errors similar|store" };
-  const lines = [`see ${version}: review an agent's plans as live, annotatable pages.`, "", "Usage: see <command> [args] [flags]   (bare `see` opens the dashboard)"];
+  const lines = [`see ${version}: review an agent's plans as live, annotatable pages.`, "", "Usage: see <command> [args] [flags]   (bare `see` opens the dashboard)", "       see-plan <command> works the same (bare `see-plan` opens the dashboard too)"];
   for (const group of HELP_GROUPS) {
     lines.push("", group);
     for (const c of COMMANDS.filter((x) => x.group === group)) lines.push(`  ${(heads[c.name] ?? `see ${c.name}`).padEnd(width)}${c.about}`);
