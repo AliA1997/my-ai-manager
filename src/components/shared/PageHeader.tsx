@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { memo, useCallback, useRef, type FormEvent, type ReactNode } from 'react';
+import { announceSignOut } from '../../lib/signed-out';
 import { homeQuery } from '../../lib/queries';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ThemePicker } from './ThemePicker';
@@ -47,7 +48,7 @@ export const PageHeader = memo(function PageHeader({
       const cached = queryClient.getQueryData(homeQuery().queryKey);
       const connected =
         agentConnected ?? Boolean(cached?.sessions.some((s) => s.status !== 'ended' && Boolean(s.agent)));
-      if (!connected) return; // nothing to lose: sign out straight away
+      if (!connected) return announceSignOut(); // nothing to lose: sign out straight away
       event.preventDefault();
       confirmRef.current?.showModal();
     },
@@ -133,7 +134,10 @@ export const PageHeader = memo(function PageHeader({
         text="Claude is connected. Signing out this browser also disconnects Claude, and any work it is doing for this dashboard stops."
         okLabel="Sign out and disconnect"
         cancelLabel="Stay signed in"
-        onOk={() => formRef.current?.submit()}
+        onOk={() => {
+          announceSignOut();
+          formRef.current?.submit();
+        }}
       />
     </header>
   );

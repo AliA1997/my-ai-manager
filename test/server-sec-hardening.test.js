@@ -47,6 +47,19 @@ test("every response carries nosniff, no-referrer and same-origin CORP, includin
   }
 });
 
+test("app pages let their own forms send Origin; a null or foreign Origin is still refused", async (t) => {
+  const { baseUrl, key } = await setup(t);
+  for (const p of ["/", "/help", "/notifications", `/session/${key}`]) {
+    const { headers } = await fetch(`${baseUrl}${p}`);
+    assert.equal(headers.get("referrer-policy"), "same-origin", p);
+    assert.equal(headers.get("cache-control"), "no-store", p);
+  }
+  for (const origin of ["null", "http://evil.example"]) {
+    assert.equal((await fetch(`${baseUrl}/api/auth/signout`, { method: "POST", headers: { origin } })).status, 403, origin);
+    assert.equal((await fetch(`${baseUrl}/api/data/errors/export`, { method: "POST", headers: { origin } })).status, 403, origin);
+  }
+});
+
 test("a 500 says only 'Internal error' with an id; the logged stack is redacted", async (t) => {
   const { baseUrl, key, lines } = await setup(t, { failPage: true });
   const res = await fetch(`${baseUrl}/api/${key}/page`);

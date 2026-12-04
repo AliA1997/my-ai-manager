@@ -134,6 +134,10 @@ function isCrossSite(req) {
   return o !== `http://${req.headers.host}` && !(req.seePlanForwarded === true && o === `https://${req.headers.host}`);
 }
 
+// Under no-referrer a browser posts a form with "Origin: null", so the app's own forms (Sign out, Download and
+// delete) were refused. Other sites still get no Referer.
+const APP_REFERRER_POLICY = "same-origin";
+
 const REFUSED_LOG_WINDOW_MS = 60000;
 const REFUSED_LOG_MAX = 10;
 
@@ -292,6 +296,8 @@ export function createServer({
     const h = headless.get(key);
     if (!h || h.running) return;
     h.running = true;
+    h.abort = new AbortController(); // sign out stops the turn
+    const { signal } = h.abort;
     agents.set(key, { agent: "claude", sessionId: h.sessionId, working: true });
     broadcastPresence(key, { force: true });
     try {
@@ -307,16 +313,18 @@ export function createServer({
         broadcastPresence(key, { force: true });
         let turn;
         try {
-          turn = await runTurn({ claudePath: h.claudePath, sessionId: h.sessionId, resume: h.started, prompt: message, cwd: h.cwd });
+          turn = await runTurn({ claudePath: h.claudePath, sessionId: h.sessionId, resume: h.started, prompt: message, cwd: h.cwd, signal });
         } catch (e) {
           if (taken) await store.queuePrompts(key, { prompts: taken.prompts, dom_snapshot: taken.dom_snapshot }, { restore: true }).catch(() => {});
+          if (signal.aborted) break;
           log(`Claude turn failed: ${e.message}`);
           broadcast(key, { type: "agent-error", code: e.code ?? "CLAUDE_FAILED", message: e.message });
           if (!h.started) headless.delete(key); // the session never began: Connect Claude can try again
           break;
         } finally {
-          pendingLaunch.delete(key);
+          if (!signal.aborted) pendingLaunch.delete(key);
         }
+        if (signal.aborted) break;
         h.started = true;
         h.usage.push(turn.usage);
         if (turn.text) {
@@ -330,8 +338,8 @@ export function createServer({
       }
     } finally {
       h.running = false;
-      if (headless.has(key)) agents.set(key, { agent: "claude", sessionId: h.sessionId, working: false });
-      else agents.delete(key);
+      if (headless.get(key) === h) agents.set(key, { agent: "claude", sessionId: h.sessionId, working: false });
+      else if (!headless.has(key)) agents.delete(key); // signed out; a new connection keeps its own entry
       broadcastPresence(key, { force: true });
       notifyHome();
     }
@@ -418,7 +426,8 @@ export function createServer({
   }
 
   function sessionSummary(s) {
-    const live = Boolean(activePolls.get(s.key)?.listening) || inGrace(s.key);
+    const h = headless.get(s.key);
+    const live = Boolean(activePolls.get(s.key)?.listening) || inGrace(s.key) || Boolean(h && !h.running); // a headless session stays connected between turns
     return {
       key: s.key,
       file: s.source_file ?? s.file,
@@ -714,6 +723,11 @@ export function createServer({
   app.post("/api/auth/signout", async (req, res, next) => {
     try {
       const ended = [];
+      for (const [key, h] of headless) {
+        headless.delete(key);
+        pendingLaunch.delete(key);
+        h.abort?.abort(); // stops the turn that is running
+      }
       for (const s of await store.listSessions()) {
         if (s.status === "ended") continue;
         try {
@@ -801,7 +815,7 @@ export function createServer({
         file,
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Welcome to My AI Manager</title></head>' +
           "<body><h1>Welcome to My AI Manager</h1><p>Claude is connected. Leave feedback on any part of this page, " +
-          "or create a feature from the dashboard.</p></body></html>",
+          "or start a feature with <code>see feature start</code>.</p></body></html>",
       );
       const { session } = await openReviewSession(await canonicalFile(file), { reopen: true });
       res.json({ ok: true, key: session.key });
@@ -2249,6 +2263,8 @@ export function createServer({
       res.set("X-Frame-Options", "DENY");
       res.set("Content-Security-Policy", SESSION_CSP);
       if (!appBuilt()) return sendNotBuilt(res);
+      res.set("Referrer-Policy", APP_REFERRER_POLICY);
+      res.set("Cache-Control", "no-store"); // after signing out, Back asks the server again
       res.type("html").send(createAppHtml({ baseUrl, title: artifactTitle(session), errorLogFile: errorLogLabel, route: "/session/$key" }));
     } catch (e) {
       next(e);
@@ -2308,6 +2324,8 @@ export function createServer({
       res.set("X-Frame-Options", "DENY");
       res.set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'");
       if (!appBuilt()) return sendNotBuilt(res);
+      res.set("Referrer-Policy", APP_REFERRER_POLICY);
+      res.set("Cache-Control", "no-store"); // after signing out, Back asks the server again
       res.type("html").send(createAppHtml({ baseUrl, title, errorLogFile: errorLogLabel, route }));
     });
   }

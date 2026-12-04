@@ -6,6 +6,16 @@
 
 The rest of the 2026-11-03 plan (`docs/superpowers/plans/2026-11-03-logs-sessions-plans-fixes.md`, Tasks 2–4): log hand-off, session management and plan management. Its stage inference for plan folders and its Claude-session cache shipped early (0.3.0, and again in 3.2.0).
 
+## [3.4.6] - 2026-12-03
+
+Signing out works, and Connect Claude stays closed while Claude is connected.
+
+### Fixed
+- **Sign out** was refused with `FORBIDDEN_ORIGIN`, as was Download and delete on the Notifications page.
+- **Signing out now disconnects Claude:** the running task stops, and Claude can be connected again after signing in.
+- **Other tabs and the Back button** no longer look signed in after you sign out.
+- **Connect Claude** no longer opens between Claude's turns while it is connected.
+
 ## [3.4.5] - 2026-12-03
 
 Notes work again in Chrome, plus themes, code boxes, and security, speed and usability fixes.
