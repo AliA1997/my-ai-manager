@@ -398,6 +398,8 @@
     if (!isElement(ancestor)) ancestor = ancestor.parentElement;
     if (!ancestor || isUi(ancestor)) return;
     if (isTypingTarget(document.activeElement)) return hideComment();
+    // The coloured words of a Markdown code block are not targets of their own: the note is about the code.
+    if (ancestor && ancestor.matches && ancestor.matches("span.see-tok")) ancestor = ancestor.parentElement;
     var selector = cssSelector(ancestor);
     if (commentButton && pendingSelection && pendingSelection.text === text && pendingSelection.selector === selector) {
       if (fromKeyboard) commentButton.focus();

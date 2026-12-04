@@ -34,19 +34,25 @@ export async function loadBrowserKey(dir, { platform = process.platform, execFil
     const [v, st] = await Promise.all([fs.promises.readFile(file, "utf8"), fs.promises.stat(file)]);
     if (/^[A-Za-z0-9_-]{43}$/.test(v.trim()) && now() - st.mtimeMs < maxAgeMs) return v.trim();
   } catch {}
-  return rotateBrowserKey(dir, { platform, execFileFn, onWarning });
+  return rotateBrowserKey(dir, { platform, execFileFn, onWarning, onAclWarning: onWarning });
 }
 
-/** Makes and saves a new browser key, which signs out every browser. Returns the new key. */
-export async function rotateBrowserKey(dir, { platform = process.platform, execFileFn, onWarning } = {}) {
+/**
+ * Makes and saves a new browser key, which signs out every browser. Returns the new key.
+ * `onWarning` means the key was NOT saved (`see logout` fails on it). When the key was saved but icacls could
+ * not limit the file to this user, that goes to `onAclWarning` instead (default: a Node process warning).
+ */
+export async function rotateBrowserKey(dir, { platform = process.platform, execFileFn, onWarning, onAclWarning = (m) => process.emitWarning(m, "SeePlanWarning") } = {}) {
   const file = path.join(dir, BROWSER_KEY_FILE);
   const key = createToken();
   try {
     await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
     await fs.promises.writeFile(tmp, key, { mode: 0o600 });
-    if (platform === "win32") await icacls(tmp, { execFileFn });
+    const aclError = platform === "win32" ? await icacls(tmp, { execFileFn }) : null;
     await renameWithRetry(tmp, file);
+    // Not the icacls message: it repeats the whole command line (paths and user name).
+    if (aclError) onAclWarning?.("browser-key saved, but Windows could not limit the file to your user account (icacls failed): other accounts on this computer may be able to read it");
   } catch (e) {
     onWarning?.(`browser-key not saved (${e.code ?? e.message}): browsers will need to sign in again after a restart`);
   }

@@ -34,6 +34,18 @@
   --sev-send-to-it-fg: #ffffff;
   --sev-unrated: #6b7280;
   --sev-unrated-fg: #ffffff;
+  --ok: oklch(62.7% 0.194 149.214);
+  --approve: oklch(52.7% 0.154 150.069);
+  --approve-fg: #ffffff;
+  --code-fg: #1e1626;
+  --code-bar: #e9e1ee;
+  --code-bar-fg: #5e5468;
+  --tok-keyword: #7a1fa2;
+  --tok-string: #9a3412;
+  --tok-comment: #4f6f3a;
+  --tok-number: #0b6b5d;
+  --tok-tag: #1d4f9c;
+  --tok-inline: #1e1626;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -66,7 +78,224 @@
     --sev-send-to-it: #c2456a;
     --sev-unrated: #9ca3af;
     --sev-unrated-fg: #000000;
+    --code-fg: #f1eaf5;
+    --code-bar: #2c2235;
+    --code-bar-fg: #b0a4ba;
+    --tok-keyword: #d7a6ff;
+    --tok-string: #f0a98a;
+    --tok-comment: #9cbf86;
+    --tok-number: #8fe0c8;
+    --tok-tag: #8fc4ff;
+    --tok-inline: #f1eaf5;
   }
+}
+
+/*
+ * The themes a person can choose (src/lib/theme.ts). They only override the variables above. The attribute is set by
+ * public/theme.js before the first paint; without it the colours above apply and follow the system.
+ */
+html[data-theme='white'] {
+  color-scheme: light;
+  --page: #eeeef2;
+  --surface: #ffffff;
+  --fg: #1e1e1e;
+  --muted: #555555;
+  --line: #cccedb;
+  --accent: #005a9e;
+  --accent-fg: #ffffff;
+  --link: #00539c;
+  --danger: #b3141d;
+  --danger-fg: #ffffff;
+  --code-bg: #f7f7f9;
+  --user-bg: #e3eefa;
+  --grad-a: #003a66;
+  --grad-b: #00487f;
+  --grad-c: #1b4b73;
+  --log-user: #005a9e;
+  --log-assistant: #0b655c;
+  --log-tool: #86480a;
+  --log-result: #14663a;
+  --log-system: #45489e;
+  --log-error: #b3141d;
+  --sev-low: #e8730c;
+  --sev-low-fg: #000000;
+  --sev-medium: #f2b600;
+  --sev-medium-fg: #000000;
+  --sev-high: #c62828;
+  --sev-high-fg: #ffffff;
+  --sev-send-to-it: #7b1e3a;
+  --sev-send-to-it-fg: #ffffff;
+  --sev-unrated: #5c6370;
+  --sev-unrated-fg: #ffffff;
+  --ok: #1e8a3c;
+  --approve: #14732f;
+  --approve-fg: #ffffff;
+  --code-fg: #1e1e1e;
+  --code-bar: #e5e5ec;
+  --code-bar-fg: #4d4d4d;
+  --tok-keyword: #0000ff;
+  --tok-string: #a31515;
+  --tok-comment: #08710f;
+  --tok-number: #08694c;
+  --tok-tag: #800000;
+  --tok-inline: #a31515;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #1e1e1e;
+  --surface: #252526;
+  --fg: #dcdcdc;
+  --muted: #a9a9a9;
+  --line: #3f3f46;
+  --accent: #4daafc;
+  --accent-fg: #000000;
+  --link: #6cb6f0;
+  --danger: #ff8f8f;
+  --danger-fg: #000000;
+  --code-bg: #1b1b1c;
+  --user-bg: #2a2d3a;
+  --grad-a: #2d2d30;
+  --grad-b: #333337;
+  --grad-c: #3e3e42;
+  --log-user: #4daafc;
+  --log-assistant: #4ec9b0;
+  --log-tool: #e0b36a;
+  --log-result: #8fcf7f;
+  --log-system: #b0b4ff;
+  --log-error: #ff8f8f;
+  --sev-low: #ff9a3d;
+  --sev-low-fg: #000000;
+  --sev-medium: #ffc94d;
+  --sev-medium-fg: #000000;
+  --sev-high: #ff5c5c;
+  --sev-high-fg: #000000;
+  --sev-send-to-it: #b03a5e;
+  --sev-send-to-it-fg: #ffffff;
+  --sev-unrated: #9ca3af;
+  --sev-unrated-fg: #000000;
+  --ok: #4cc38a;
+  --approve: #4cc38a;
+  --approve-fg: #000000;
+  --code-fg: #d4d4d4;
+  --code-bar: #2d2d30;
+  --code-bar-fg: #b4b4b4;
+  --tok-keyword: #569cd6;
+  --tok-string: #ce9178;
+  --tok-comment: #78ab60;
+  --tok-number: #b5cea8;
+  --tok-tag: #4ec9b0;
+  --tok-inline: #ce9178;
+}
+
+html[data-theme='monochrome'] {
+  color-scheme: light;
+  --page: #f0f0f0;
+  --surface: #ffffff;
+  --fg: #141414;
+  --muted: #525252;
+  --line: #cfcfcf;
+  --accent: #2b2b2b;
+  --accent-fg: #ffffff;
+  --link: #1a1a1a;
+  --danger: #000000;
+  --danger-fg: #ffffff;
+  --code-bg: #f6f6f6;
+  --user-bg: #e6e6e6;
+  --grad-a: #1a1a1a;
+  --grad-b: #262626;
+  --grad-c: #3a3a3a;
+  --log-user: #2b2b2b;
+  --log-assistant: #474747;
+  --log-tool: #333333;
+  --log-result: #525252;
+  --log-system: #3d3d3d;
+  --log-error: #000000;
+  --sev-low: #d6d6d6;
+  --sev-low-fg: #000000;
+  --sev-medium: #a8a8a8;
+  --sev-medium-fg: #000000;
+  --sev-high: #1f1f1f;
+  --sev-high-fg: #ffffff;
+  --sev-send-to-it: #4a4a4a;
+  --sev-send-to-it-fg: #ffffff;
+  --sev-unrated: #666666;
+  --sev-unrated-fg: #ffffff;
+  --ok: #5c5c5c;
+  --approve: #2b2b2b;
+  --approve-fg: #ffffff;
+  --code-fg: #141414;
+  --code-bar: #e2e2e2;
+  --code-bar-fg: #474747;
+  --tok-keyword: #000000;
+  --tok-string: #4a4a4a;
+  --tok-comment: #666666;
+  --tok-number: #333333;
+  --tok-tag: #1f1f1f;
+  --tok-inline: #2b2b2b;
+}
+
+html[data-theme='black-blue'] {
+  color-scheme: dark;
+  --page: #000000;
+  --surface: #060d18;
+  --fg: #e6f0ff;
+  --muted: #9fb6d6;
+  --line: #1f3a5c;
+  --accent: #4da6ff;
+  --accent-fg: #000000;
+  --link: #79bcff;
+  --danger: #ff8f97;
+  --danger-fg: #000000;
+  --code-bg: #030a14;
+  --user-bg: #0a1d38;
+  --grad-a: #000a1a;
+  --grad-b: #00234a;
+  --grad-c: #003a75;
+  --log-user: #4da6ff;
+  --log-assistant: #5ee0cf;
+  --log-tool: #fbbf5a;
+  --log-result: #74e3a2;
+  --log-system: #a9adff;
+  --log-error: #ff8f97;
+  --sev-low: #ff9a3d;
+  --sev-low-fg: #000000;
+  --sev-medium: #ffc94d;
+  --sev-medium-fg: #000000;
+  --sev-high: #ff5c5c;
+  --sev-high-fg: #000000;
+  --sev-send-to-it: #b03a5e;
+  --sev-send-to-it-fg: #ffffff;
+  --sev-unrated: #9ca3af;
+  --sev-unrated-fg: #000000;
+  --ok: #4cc38a;
+  --approve: #4cc38a;
+  --approve-fg: #000000;
+  --code-fg: #d6e6ff;
+  --code-bar: #0a1a30;
+  --code-bar-fg: #9fb6d6;
+  --tok-keyword: #5cb3ff;
+  --tok-string: #7fd6e8;
+  --tok-comment: #7f9cc2;
+  --tok-number: #a5c8ff;
+  --tok-tag: #8ab4ff;
+  --tok-inline: #7fd6e8;
+}
+
+/* Native checkboxes and radio buttons take the theme's colour too. */
+html[data-theme] {
+  accent-color: var(--accent);
+}
+html[data-theme] ::placeholder {
+  color: var(--muted);
+}
+
+/* Greys only: weight and slant tell the kinds of code apart. */
+html[data-theme='monochrome'] .text-tok-keyword {
+  font-weight: 700;
+}
+html[data-theme='monochrome'] .text-tok-comment {
+  font-style: italic;
 }
 
 @theme {
@@ -101,6 +330,17 @@
   --color-sev-send-to-it-fg: var(--sev-send-to-it-fg);
   --color-sev-unrated: var(--sev-unrated);
   --color-sev-unrated-fg: var(--sev-unrated-fg);
+  --color-ok: var(--ok);
+  --color-approve: var(--approve);
+  --color-approve-fg: var(--approve-fg);
+  --color-code-fg: var(--code-fg);
+  --color-code-bar: var(--code-bar);
+  --color-code-bar-fg: var(--code-bar-fg);
+  --color-tok-keyword: var(--tok-keyword);
+  --color-tok-string: var(--tok-string);
+  --color-tok-comment: var(--tok-comment);
+  --color-tok-number: var(--tok-number);
+  --color-tok-tag: var(--tok-tag);
 }
 
 @layer base {
@@ -114,6 +354,10 @@
       'Segoe UI',
       Roboto,
       sans-serif;
+  }
+  :not(pre) > code {
+    background: var(--code-bg);
+    color: var(--tok-inline);
   }
   [hidden] {
     display: none !important;

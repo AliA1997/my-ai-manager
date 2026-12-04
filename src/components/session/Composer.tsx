@@ -15,6 +15,7 @@ export const Composer = memo(function Composer() {
   const [text, setText] = useState('');
   const [menu, setMenu] = useState(false);
   const [ending, setEnding] = useState<'send' | 'end'>('end');
+  const moreRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLDialogElement>(null);
   const locked = s.ended || s.ui.sending;
   const unsent = s.queue.length + (text.trim() ? 1 : 0);
@@ -35,8 +36,13 @@ export const Composer = memo(function Composer() {
       event.preventDefault();
       s.toggleAnnotate();
     }
-    if (event.key === 'Escape') setMenu(false);
+    if (menu && event.key === 'Escape') closeMenu();
   });
+  /** Closes the menu and puts focus back on the button that opened it (A11Y-4). */
+  const closeMenu = (): void => {
+    setMenu(false);
+    moreRef.current?.focus();
+  };
 
   /** The typed text moves into the queue as the send starts, so it is never lost; a second send waits its turn. */
   const submit = (end: boolean): void => {
@@ -57,12 +63,12 @@ export const Composer = memo(function Composer() {
     }
   };
   const confirmEnd = (withSend: boolean): void => {
-    setMenu(false);
+    closeMenu(); // before showModal, so closing the dialog returns focus to the button too
     setEnding(withSend ? 'send' : 'end');
     confirmRef.current?.showModal();
   };
   const commentOnPlan = (): void => {
-    setMenu(false);
+    closeMenu();
     if (!typed) return;
     s.enqueue({ prompt: text, tag: 'plan', selector: '', text: '' });
     setText('');
@@ -83,7 +89,7 @@ export const Composer = memo(function Composer() {
         placeholder="Message the agent"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
-        className="rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+        className="rounded-md border border-muted bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
       />
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -104,9 +110,9 @@ export const Composer = memo(function Composer() {
         </button>
         <span data-more className="relative">
           <button
+            ref={moreRef}
             type="button"
             disabled={s.ended}
-            aria-haspopup="menu"
             aria-expanded={menu}
             aria-controls="more-menu"
             onClick={() => setMenu(!menu)}
@@ -117,12 +123,10 @@ export const Composer = memo(function Composer() {
           {menu ? (
             <span
               id="more-menu"
-              role="menu"
               className="absolute bottom-full left-0 z-10 mb-1 flex w-56 flex-col rounded-md border border-line bg-surface p-1 shadow-lg"
             >
               <button
                 type="button"
-                role="menuitem"
                 autoFocus={typed}
                 disabled={!typed}
                 title={typed ? undefined : 'Type your comment in the message box first.'}
@@ -133,7 +137,6 @@ export const Composer = memo(function Composer() {
               </button>
               <button
                 type="button"
-                role="menuitem"
                 autoFocus={!typed}
                 disabled={locked}
                 onClick={() => confirmEnd(true)}
@@ -143,7 +146,6 @@ export const Composer = memo(function Composer() {
               </button>
               <button
                 type="button"
-                role="menuitem"
                 disabled={locked}
                 onClick={() => confirmEnd(false)}
                 className={`${menuItem} text-danger`}

@@ -84,9 +84,9 @@ export class SessionStore {
   }
 
   async #write(state) {
-    await fs.promises.mkdir(this.#dir, { recursive: true });
+    await fs.promises.mkdir(this.#dir, { recursive: true, mode: 0o700 }); // the mode only applies to a new folder
     const tmp = `${this.#file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
-    await fs.promises.writeFile(tmp, JSON.stringify(state, null, 2));
+    await fs.promises.writeFile(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
     await fs.promises.rename(tmp, this.#file);
     this.#writes++;
   }

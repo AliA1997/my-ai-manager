@@ -25,6 +25,29 @@ function hubAt(dir) {
   return hub;
 }
 
+test("index skips unchanged records and writes changed ones", async (t) => {
+  const hub = hubAt(await tmp(t));
+  const store = hub.store("plans");
+  let puts = 0;
+  const put = store.put.bind(store);
+  store.put = (...args) => { puts++; return put(...args); };
+  const describe = (r) => ({ id: r.id, text: r.title, filter: r.kind });
+  const rec = { id: "p1", title: "one", kind: "md", n: 1 };
+  assert.equal(hub.index("plans", [rec], describe), 1);
+  const { createdAt } = store.get("p1");
+  assert.equal(hub.index("plans", [{ ...rec }], describe), 0);
+  assert.equal(puts, 1, "unchanged: no write");
+  for (const change of [{ n: 2 }, { title: "two" }, { kind: "html" }]) hub.index("plans", [Object.assign(rec, change)], describe);
+  assert.equal(puts, 4);
+  assert.deepEqual(store.get("p1").body, rec);
+  assert.equal(store.get("p1").createdAt, createdAt);
+  // A record without text or filter is stored as "" and null: still unchanged.
+  const bare = (r) => ({ id: r.id });
+  hub.index("plans", [{ id: "p2" }], bare);
+  hub.index("plans", [{ id: "p2" }], bare);
+  assert.equal(puts, 5);
+});
+
 test("data/ is created only when missing, with one folder per domain and a default config", async (t) => {
   const dir = await tmp(t);
   assert.equal(ensureDataDir(dir).created, true);

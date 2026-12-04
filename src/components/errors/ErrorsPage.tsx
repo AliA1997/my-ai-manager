@@ -9,6 +9,7 @@ import { FILTER_VALUES, SEVERITY_TITLES } from '../../lib/severity';
 import type { ErrorItem, PlanItem, ProjectView, Severity } from '../../lib/types';
 import { action } from '../../routes/errors';
 import { DataFilter, type FilterOption } from '../shared/DataFilter';
+import { EmptyStatus } from '../shared/EmptyStatus';
 import { PageHeader } from '../shared/PageHeader';
 import { Pager } from '../shared/Pager';
 import { SkeletonRows } from '../shared/Skeleton';
@@ -105,11 +106,14 @@ function ErrorsPanel({
         filter={search.filter ?? ''}
         onChange={onFilter}
       />
-      {data.items.length === 0 ? (
-        <p className="py-6 text-muted">
-          {search.q || search.filter ? 'No errors match this search.' : emptyText(tab, search.project)}
-        </p>
-      ) : (
+      <EmptyStatus>
+        {data.items.length > 0
+          ? null
+          : search.q || search.filter
+            ? 'No errors match this search.'
+            : emptyText(tab, search.project)}
+      </EmptyStatus>
+      {data.items.length === 0 ? null : (
         <ErrorsTable
           items={data.items}
           total={data.total}
@@ -164,11 +168,14 @@ function SessionsPanel() {
         filter={search.filter ?? ''}
         onChange={onFilter}
       />
-      {data.sessions.length === 0 ? (
-        <p className="py-6 text-muted">{narrowed ? 'No sessions match this search.' : emptyText('sessions')}</p>
-      ) : (
-        <SessionsTable items={data.sessions} />
-      )}
+      <EmptyStatus>
+        {data.sessions.length > 0
+          ? null
+          : narrowed
+            ? 'No sessions match this search.'
+            : emptyText('sessions')}
+      </EmptyStatus>
+      {data.sessions.length === 0 ? null : <SessionsTable items={data.sessions} />}
     </>
   );
 }

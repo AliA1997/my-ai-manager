@@ -110,7 +110,7 @@ function NoteForm({
         aria-invalid={showReasonError || undefined}
         aria-describedby={showReasonError ? `${id}-note-error` : undefined}
         onChange={(e) => setNote(e.target.value)}
-        className="rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent aria-invalid:border-danger"
+        className="rounded-md border border-muted bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent aria-invalid:border-danger"
       />
       {tried && !picked ? (
         <p className="text-sm text-danger">Pick a severity first: logging an error needs one.</p>

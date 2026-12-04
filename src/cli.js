@@ -9,7 +9,6 @@ import { assertHtmlFile, canonicalFile } from "./artifact-path.js";
 import { isClaudeSessionId, launcherSettings } from "./claude-launcher.js";
 import { ensurePlanHtml, generatedSourceFor, htmlPathFor, isMarkdownPath } from "./plan-markdown.js";
 import { SessionStore, sessionKey } from "./session-store.js";
-import { createServer } from "./server.js";
 import { openUrl } from "./open-url.js";
 import { canOpenBrowser, detectEnvironment, envHeader } from "./environment.js";
 import { serverSpawnArgs } from "./assets.js";
@@ -114,7 +113,7 @@ export function createOpenOutput({ file, url, status, claudeSessionId, knowsOwnS
   return {
     session,
     next_step: claudeSessionId
-      ? "Claude was started in a new terminal window and will poll this session; do not poll from here."
+      ? "Claude was started headless (no window opens) and will poll this session; do not poll from here."
       :
       `Do not respond to the user yet. Run \`${POLL_CMD(file)}\` now. ` +
       "It stays silent until the user sends feedback, and returns about every 1:50 with `reconnect: true` so your Bash timeout never kills it: run it again each time. " +
@@ -414,7 +413,7 @@ async function waitForServer(baseUrl, port, paths, ms) {
   const deadline = Date.now() + ms;
   let reason = `/health did not answer within ${Math.round(ms / 1000)}s`;
   while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 25));
     const p = await probeHealth(baseUrl);
     if (!p.up) continue;
     const { conn, rt } = await connectTo(baseUrl, port, paths, p.health);
@@ -426,8 +425,8 @@ async function waitForServer(baseUrl, port, paths, ms) {
 
 /** The hidden start (the old behaviour, and the fallback): detached, no window, output to server.log. */
 export async function startHiddenServer({ env, paths }) {
-  await fs.promises.mkdir(paths.logDir, { recursive: true });
-  const logFd = fs.openSync(paths.logFile, "a");
+  await fs.promises.mkdir(paths.logDir, { recursive: true, mode: 0o700 });
+  const logFd = fs.openSync(paths.logFile, "a", 0o600);
   let child;
   try {
     child = spawn(process.execPath, serverSpawnArgs(), {
@@ -1059,8 +1058,9 @@ const SERVER_MODES = new Set(["window", "tmux", "hidden"]);
 
 async function cmdServer(io) {
   const { port, stateDir, idleTimeoutMs, errorLogFile, logDir, paths } = configOf(io.env);
-  await fs.promises.mkdir(stateDir, { recursive: true });
-  const mode = SERVER_MODES.has(io.env.SEE_PLAN_SERVER_MODE) ? io.env.SEE_PLAN_SERVER_MODE : "foreground";
+  const { createServer } = await import("./server.js"); // only the server needs it: other commands start faster
+  await fs.promises.mkdir(stateDir, { recursive: true, mode: 0o700 });
+  const mode =SERVER_MODES.has(io.env.SEE_PLAN_SERVER_MODE) ? io.env.SEE_PLAN_SERVER_MODE : "foreground";
   const token = createToken();
   const browserKey = await loadBrowserKey(stateDir, { onWarning: (m) => io.stderr.write(`see-plan: warning: ${m}
 `) });
@@ -1140,8 +1140,8 @@ function allowedHostsOf(env) {
 
 async function openLogMirror(paths) {
   try {
-    await fs.promises.mkdir(paths.logDir, { recursive: true });
-    const stream = fs.createWriteStream(paths.logFile, { flags: "a" });
+    await fs.promises.mkdir(paths.logDir, { recursive: true, mode: 0o700 });
+    const stream = fs.createWriteStream(paths.logFile, { flags: "a", mode: 0o600 });
     stream.on("error", () => {});
     return { write: (s) => stream.write(s), close: () => new Promise((r) => stream.end(r)) };
   } catch {

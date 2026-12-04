@@ -26,7 +26,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     context: { queryClient },
     defaultPreload: 'intent', // UX-6: prefetch the next route on hover or focus
     defaultPendingMs: 100,
-    defaultPendingMinMs: 300,
+    defaultPendingMinMs: 100,
     defaultPreloadStaleTime: 0,
   });
 }

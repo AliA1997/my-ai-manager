@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { type RefObject, type SyntheticEvent } from 'react';
 import { sendJson } from '../../lib/api';
+import { CodeBox } from '../shared/CodeBox';
 
 type Props = {
   /** The page opens it again from the "Connect Claude" button. */
@@ -72,9 +73,14 @@ export function ConnectClaudeDialog({ dialogRef: ref }: Props) {
         )}
       </p>
       {manual ? (
-        <p className="mt-2 rounded-md border border-line bg-page p-3 font-mono text-sm break-all select-all">
-          {manual}
-        </p>
+        <CodeBox
+          code={manual}
+          label="Command that connects Claude"
+          language="bash"
+          title="Terminal"
+          wrap
+          selectAll
+        />
       ) : null}
     </dialog>
   );

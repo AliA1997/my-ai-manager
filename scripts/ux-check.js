@@ -151,10 +151,27 @@ async function auditPage(page, label, { isSession }) {
   }
 }
 
+/** A Claude folder of our own with one short transcript: the log page still has entries to check (UX-11, UX-13), and the real logs are never read. */
+function seedClaudeDir(dir) {
+  const project = path.join(dir, "projects", "ux-check");
+  fs.mkdirSync(project, { recursive: true });
+  const line = (n, role, content) =>
+    JSON.stringify({ type: role, uuid: `00000000-0000-4000-8000-00000000000${n}`, timestamp: `2026-01-01T10:00:0${n}.000Z`, cwd: path.join(dir, "demo"), message: { role, content } });
+  const lines = [
+    line(1, "user", "Check the example plan."),
+    line(2, "assistant", [{ type: "text", text: "Reading the plan now." }, { type: "tool_use", id: "t1", name: "Read", input: { file_path: "examples/plan.html" } }]),
+    line(3, "user", [{ type: "tool_result", tool_use_id: "t1", content: "The plan's text." }]),
+    line(4, "user", [{ type: "tool_result", tool_use_id: "t2", content: "File not found.", is_error: true }]),
+  ];
+  fs.writeFileSync(path.join(project, "00000000-0000-4000-8000-000000000000.jsonl"), `${lines.join("\n")}\n`);
+}
+
 async function main() {
   const port = await freePort();
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "mla-ux-"));
-  const env = { ...process.env, MY_LAVISH_PORT: String(port), MY_LAVISH_STATE_DIR: stateDir, MY_LAVISH_DATA_DIR: path.join(stateDir, "data"), MY_LAVISH_NO_OPEN: "1" };
+  const claudeDir = path.join(stateDir, "claude");
+  seedClaudeDir(claudeDir);
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: claudeDir,MY_LAVISH_PORT: String(port), MY_LAVISH_STATE_DIR: stateDir, MY_LAVISH_DATA_DIR: path.join(stateDir, "data"), MY_LAVISH_NO_OPEN: "1" };
   delete env.PINECONE_API_KEY; // never write test data to a real Pinecone index
   delete env.USE_PINECONE;
   let browser;
@@ -229,7 +246,7 @@ async function main() {
     } catch {
       /* already stopped */
     }
-    fs.rmSync(stateDir, { recursive: true, force: true });
+    fs.rmSync(stateDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // the stopping server may still watch it
   }
 
   if (process.exitCode) return;

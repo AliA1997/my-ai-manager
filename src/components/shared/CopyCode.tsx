@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CodeBox } from './CodeBox';
 
 /** A code snippet with a Copy button. Falls back to selecting the text where the clipboard API is missing. */
 export function CopyCode({ code, label }: { code: string; label: string }) {
@@ -14,21 +15,30 @@ export function CopyCode({ code, label }: { code: string; label: string }) {
     );
   };
   return (
-    <div className="relative mt-2 min-w-0 rounded-md border border-line bg-page">
-      <pre tabIndex={0} className="overflow-x-auto p-3 pr-20 font-mono text-sm select-all" aria-label={label}>
-        <code>{code}</code>
-      </pre>
-      <button
-        type="button"
-        onClick={copy}
-        className="absolute top-2 right-2 rounded border border-line bg-surface px-2 py-1 text-xs font-medium hover:bg-page focus-visible:outline-2 focus-visible:outline-accent"
+    <CodeBox
+      code={code}
+      label={label}
+      language="bash"
+      title="Terminal"
+      selectAll
+      action={
+        <button
+          type="button"
+          onClick={copy}
+          className="px-2 py-1 text-xs font-medium text-fg bg-surface border border-line rounded hover:bg-page focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          {state === 'copied' ? 'Copied' : 'Copy'}
+        </button>
+      }
+    >
+      <span
+        role="status"
+        aria-live="polite"
+        className={state === 'failed' ? 'block px-3 pb-2 text-sm text-danger' : 'sr-only'}
       >
-        {state === 'copied' ? 'Copied' : 'Copy'}
-      </button>
-      <span role="status" aria-live="polite" className="sr-only">
         {state === 'copied' ? 'Copied to clipboard' : state === 'failed' ? 'Copy failed; select the text and copy it' : ''}
       </span>
-    </div>
+    </CodeBox>
   );
 }
 

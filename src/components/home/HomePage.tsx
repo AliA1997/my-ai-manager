@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { memo, useCallback, useMemo, useRef } from 'react';
-import { defaultDir, sortWorkflows, splitSessions } from '../../lib/home';
+import { sortWorkflows,splitSessions } from '../../lib/home';
 import { useHomePush } from '../../lib/home-socket';
 import { homeQuery } from '../../lib/queries';
 import { action } from '../../routes/home';
@@ -11,11 +11,10 @@ import { AgentStrip } from './AgentStrip';
 import { ConnectClaudeDialog } from './ConnectClaudeDialog';
 import { FeatureCard } from './FeatureCard';
 import { Overview } from './Overview';
-import { NewFeatureDialog } from './NewFeatureDialog';
 import { SessionCard } from './SessionCard';
 
 /** The one first-run message: nothing exists yet, so it explains the two ways work starts. */
-const Onboarding = memo(function Onboarding({ onNewFeature }: { onNewFeature: () => void }) {
+const Onboarding = memo(function Onboarding() {
   return (
     <section
       aria-labelledby="onboarding-title"
@@ -27,15 +26,9 @@ const Onboarding = memo(function Onboarding({ onNewFeature }: { onNewFeature: ()
       <p className="text-fg">There are two ways to start, and both show up on this dashboard:</p>
       <ol className="list-decimal pl-5 text-fg">
         <li>
-          <strong>Start a feature here.</strong> Describe what you want and Claude runs it through Plan,
-          Interrogation, Implementation and Verification.{' '}
-          <button
-            type="button"
-            onClick={onNewFeature}
-            className="rounded-md bg-accent px-3 py-0.5 font-medium text-accent-fg hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          >
-            + New feature
-          </button>
+          <strong>Start a feature.</strong> Write what you want in a file and run{' '}
+          <code>see feature start &lt;name&gt; --requirements &lt;file&gt;</code> in your project. It goes
+          through Plan, Interrogation, Implementation and Verification.
         </li>
         <li>
           <strong>Review a plan from Claude Code.</strong> Ask Claude to run <code>see &lt;plan file&gt;</code>
@@ -61,36 +54,18 @@ export function HomePage() {
   const { data: loaded } = useSuspenseQuery(homeQuery());
   const pushed = useHomePush(); // live updates win over the loader's data
   const data = pushed ?? loaded;
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const connectRef = useRef<HTMLDialogElement>(null);
 
   const archive = useMutation({
     mutationFn: action,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['home'] }),
   });
-  const create = useMutation({
-    mutationFn: action,
-    onSuccess: (result) => {
-      if (result.url) window.location.assign(result.url);
-    },
-  });
 
   const workflows = useMemo(() => sortWorkflows(data.workflows), [data.workflows]);
   const { live, done } = useMemo(() => splitSessions(data.sessions), [data.sessions]);
   const byKey = useMemo(() => new Map(data.sessions.map((s) => [s.key, s])), [data.sessions]);
-  const initialDir = useMemo(() => defaultDir(data), [data]);
 
   const onArchive = useCallback((key: string) => archive.mutate({ intent: 'archive', key }), [archive]);
-  const onOpen = useCallback(() => {
-    create.reset();
-    dialogRef.current?.showModal();
-  }, [create]);
-  const onCancel = useCallback(() => dialogRef.current?.close(), []);
-  const onCreate = useCallback(
-    (input: { name: string; dir: string; requirements: string; startClaude: boolean }) =>
-      create.mutate({ intent: 'create-feature', ...input }),
-    [create],
-  );
 
   const empty = workflows.length === 0 && data.sessions.length === 0;
   const agentConnected = data.sessions.some((s) => s.status !== 'ended' && Boolean(s.agent));
@@ -99,24 +74,10 @@ export function HomePage() {
   return (
     <>
       <title>My AI Manager</title>
-      <PageHeader
-        title="My AI Manager"
-        agentConnected={agentConnected}
-        links={
-          <>
-            <button
-              type="button"
-              onClick={onOpen}
-              className="rounded-md bg-accent px-3 py-1 font-medium text-accent-fg hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            >
-              + New feature
-            </button>
-          </>
-        }
-      />
+      <PageHeader title="My AI Manager" agentConnected={agentConnected} />
       <StatusLine message={message} isError={Boolean(archive.error)} />
       <AgentStrip connected={agentConnected} onConnect={() => connectRef.current?.showModal()} />
-      {empty ? <Onboarding onNewFeature={onOpen} /> : null}
+      {empty ? <Onboarding /> : null}
       <div className="grid gap-6 px-6 pb-8 lg:grid-cols-[2fr_1fr_1fr]">
         <main aria-labelledby="features-title" className="flex flex-col gap-3">
           <h2 id="features-title" className="text-lg font-semibold text-fg">
@@ -128,8 +89,9 @@ export function HomePage() {
           </p>
           {workflows.length === 0 ? (
             <p className="text-muted">
-              No features yet. Press + New feature to start one from your requirements; it shows up here with
-              its stages.
+              No features yet. Run{' '}
+              <code>see feature start &lt;name&gt; --requirements &lt;file&gt;</code> to start one from your
+              requirements; it shows up here with its stages.
             </p>
           ) : (
             workflows.map((wf) => <FeatureCard key={wf.id} workflow={wf} sessions={byKey} />)
@@ -181,14 +143,6 @@ export function HomePage() {
       </div>
       <Overview />
       {agentConnected ? null : <ConnectClaudeDialog dialogRef={connectRef} />}
-      <NewFeatureDialog
-        dialogRef={dialogRef}
-        initialDir={initialDir}
-        error={create.error?.message ?? ''}
-        saving={create.isPending}
-        onCancel={onCancel}
-        onCreate={onCreate}
-      />
     </>
   );
 }

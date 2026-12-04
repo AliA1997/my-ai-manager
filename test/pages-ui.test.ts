@@ -64,6 +64,9 @@ test('pages: the Help page explains the dashboard with anchors, severities and t
     for (const id of ['claude-log', 'logging-errors', 'severity', 'error-tabs', 'notifications'])
       assert.ok(html.includes(`id="${id}"`), id);
     assert.match(html, /Send to IT/);
+    assert.ok(html.includes('Session Error Logs') && html.includes('Plan Error Logs'), 'the real tab names');
+    assert.ok(html.includes('see feature start &lt;name&gt; --requirements &lt;file&gt;'));
+    assert.doesNotMatch(html, /New feature/);
     assert.match(html, /Ctrl/);
     assert.equal(html.split('see-plan').length - 1, 1, 'the see-plan alias is mentioned once');
   } finally {

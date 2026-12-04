@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from 'react';
-import { parseAgentHtml, type AgentNode } from '../../lib/agent-html';
+import { agentText, parseAgentHtml, type AgentNode } from '../../lib/agent-html';
+import { CodeBox } from '../shared/CodeBox';
 
 /** Links open in a new tab and never see this page (A11Y-7). */
 const external = { target: '_blank', rel: 'noopener noreferrer' } as const;
@@ -22,13 +23,11 @@ function draw(nodes: readonly AgentNode[]): ReactNode[] {
         );
       case 'pre':
         return (
-          <pre key={key} className="my-1 overflow-auto rounded-md bg-page p-2 text-xs">
-            {kids}
-          </pre>
+          <CodeBox key={key} code={agentText(node.children)} label="Code from the agent" language={node.language} />
         );
       case 'code':
         return (
-          <code key={key} className="rounded bg-page px-1 text-xs">
+          <code key={key} className="rounded px-1 text-xs">
             {kids}
           </code>
         );

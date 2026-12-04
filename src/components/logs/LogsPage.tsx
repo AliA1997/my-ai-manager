@@ -42,7 +42,13 @@ function Transcript({ id, sessions }: { id: string; sessions: SessionItem[] }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<LogRow | null>(null);
   const [message, setMessage] = useState('');
+  const openEntry = useRef<LogRow | null>(null); // the entry on screen, readable when a save answers later
 
+  const onCancel = useCallback(() => {
+    openEntry.current = null;
+    dialogRef.current?.close();
+    setSelected(null);
+  }, []);
   const log = useMutation({
     mutationFn: action,
     onSuccess: (saved, vars) => {
@@ -50,22 +56,27 @@ function Transcript({ id, sessions }: { id: string; sessions: SessionItem[] }) {
         prev ? withLogged(prev, refOf(vars.entry), saved) : prev,
       );
       setMessage(loggedMessage(saved, errorLog));
+      if (openEntry.current === vars.entry) onCancel(); // the person may have opened another entry meanwhile
     },
     onError: (e) => setMessage(e.message),
   });
 
-  const onOpen = useCallback((entry: LogRow) => {
-    setSelected(entry);
-    dialogRef.current?.showModal();
-  }, []);
-  const onCancel = useCallback(() => {
-    dialogRef.current?.close();
-    setSelected(null);
-  }, []);
+  const { isError, reset } = log;
+  const onOpen = useCallback(
+    (entry: LogRow) => {
+      if (isError) {
+        reset(); // an earlier failure is not about this attempt
+        setMessage('');
+      }
+      openEntry.current = entry;
+      setSelected(entry);
+      dialogRef.current?.showModal();
+    },
+    [isError, reset],
+  );
   const onSave = useCallback(
     (severity: Severity, reason: string | null) => {
-      if (!selected) return;
-      dialogRef.current?.close();
+      if (!selected) return; // the dialog stays open until the save succeeds, so a failure keeps the typed reason
       setMessage('');
       log.mutate({ intent: 'log-entry', sessionId: id, entry: selected, severity, reason });
     },
@@ -114,7 +125,7 @@ function Transcript({ id, sessions }: { id: string; sessions: SessionItem[] }) {
             id="session-select"
             value={id}
             onChange={onPick}
-            className="w-full min-w-0 max-w-md rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
+            className="w-full min-w-0 max-w-md rounded-md border border-muted bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
           >
             {list.map((s) => (
               <option key={s.id} value={s.id}>
@@ -154,7 +165,7 @@ function Transcript({ id, sessions }: { id: string; sessions: SessionItem[] }) {
           severity: logged ? data.severities[logged] : undefined,
           reason: logged ? (data.reasons[logged] ?? '') : '',
         }}
-        error=""
+        error={log.error && log.variables?.entry === selected ? log.error.message : ''}
         saving={log.isPending}
         onCancel={onCancel}
         onSave={onSave}

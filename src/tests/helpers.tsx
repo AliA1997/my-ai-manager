@@ -43,6 +43,11 @@ export async function renderRoute(path: string): Promise<string> {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [path] }));
   await router.load();
+  // Loaders start some requests without waiting for them: let those settle, so the page renders with their data.
+  for (let quiet = 0; quiet < 2; ) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    quiet = queryClient.isFetching() ? 0 : quiet + 1;
+  }
   return renderToString(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

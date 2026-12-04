@@ -98,6 +98,7 @@ export class DataHub {
       const { id, text, filter } = describe(record);
       const saved = store.get(id);
       if (!saved) added++;
+      else if (saved.text === (text ?? "") && saved.filter === (filter ?? null) && JSON.stringify(saved.body) === JSON.stringify(record)) continue; // unchanged: no write
       store.put(id, { text, filter, body: record, createdAt: saved?.createdAt });
     }
     if (added) this.enforce(domain);

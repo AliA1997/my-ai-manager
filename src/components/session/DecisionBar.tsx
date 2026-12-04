@@ -85,7 +85,7 @@ function DecisionForm({ choice, onClose }: { choice: Choice; onClose: () => void
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         aria-describedby={`${id}-error`}
-        className="rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
+        className="rounded-md border border-muted bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
       />
       <p id={`${id}-error`} role="alert" className="min-h-6 text-danger">
         {error}
@@ -133,7 +133,7 @@ export const DecisionBar = memo(function DecisionBar() {
         type="button"
         disabled={locked}
         onClick={() => open('approve')}
-        className={`${button} bg-green-700 font-medium text-white hover:opacity-90`}
+        className={`${button} bg-approve font-medium text-approve-fg hover:opacity-90`}
       >
         {approveLabel(s.stage)}
       </button>

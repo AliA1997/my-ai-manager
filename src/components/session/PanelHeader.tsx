@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { STAGE_TITLES } from '../../lib/home';
 import { isInferred, isStage, timeAgo } from '../../lib/session';
 import { useDocumentEvent } from '../../lib/subscribe';
@@ -6,12 +6,13 @@ import { STAGES, type Stage } from '../../lib/types';
 import type { Revision } from '../../routes/session';
 import { useSessionContext } from './useSession';
 
-const field =
-  'rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent';
+const control =
+  'rounded-md border bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent';
 const linkButton = 'text-link underline focus-visible:outline-2 focus-visible:outline-accent';
 
 function RevisionMenu() {
   const s = useSessionContext();
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<Revision[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -20,6 +21,14 @@ function RevisionMenu() {
   useDocumentEvent('click', (event) => {
     if (open && !(event.target instanceof Element && event.target.closest('[data-revisions]')))
       setOpen(false);
+  });
+  /** Escape or a choice closes the list; focus goes back to the button that opened it (A11Y-4). */
+  const close = (): void => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  };
+  useDocumentEvent('keydown', (event) => {
+    if (open && event.key === 'Escape') close();
   });
 
   const toggle = (): void => {
@@ -34,7 +43,7 @@ function RevisionMenu() {
     );
   };
   const pick = (n: number): void => {
-    setOpen(false);
+    close();
     if (n === s.latestRevision) s.showLatest();
     else void s.showRevision(n);
   };
@@ -42,19 +51,18 @@ function RevisionMenu() {
   return (
     <span data-revisions className="relative">
       <button
+        ref={buttonRef}
         type="button"
-        aria-haspopup="menu"
         aria-expanded={open}
         aria-controls="revision-menu"
         onClick={toggle}
-        className={field}
+        className={`${control} border-line`}
       >
         Revision r{shownRevision} ▾
       </button>
       {open ? (
         <span
           id="revision-menu"
-          role="menu"
           className="absolute right-0 z-10 mt-1 flex w-56 flex-col rounded-md border border-line bg-surface p-1 shadow-lg"
         >
           {failed ? <span className="p-2 text-muted">Could not load revisions.</span> : null}
@@ -64,7 +72,6 @@ function RevisionMenu() {
             <button
               key={r.n}
               type="button"
-              role="menuitem"
               onClick={() => pick(r.n)}
               className="rounded px-2 py-1 text-left text-fg hover:bg-page focus-visible:outline-2 focus-visible:outline-accent"
             >
@@ -133,7 +140,7 @@ export const PanelHeader = memo(function PanelHeader() {
           title="What stage is this session?"
           aria-describedby="stage-note"
           onChange={(e) => void changeStage(isStage(e.target.value) ? e.target.value : null)}
-          className={field}
+          className={`${control} border-muted`}
         >
           <option value="">No stage</option>
           {STAGES.map((st) => (

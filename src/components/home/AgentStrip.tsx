@@ -18,7 +18,7 @@ export const AgentStrip = memo(function AgentStrip({
     >
       <span
         aria-hidden="true"
-        className={`size-2.5 rounded-full ${connected ? 'bg-green-600' : 'bg-danger'}`}
+        className={`size-2.5 rounded-full ${connected ? 'bg-ok' : 'bg-danger'}`}
       />
       <p role="status" aria-live="polite" className="text-fg">
         {connected ? 'Claude is connected.' : 'No Claude agent is connected.'}

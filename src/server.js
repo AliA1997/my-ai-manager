@@ -34,7 +34,7 @@ import {
 import { resolvePaths } from "./paths.js";
 import { findProjectRoot, isPlanFileName, listSuperpowersPlans } from "./project.js";
 import { getProject, isProjectKey, listProjects, registerProject } from "./project-store.js";
-import { CONTENT_TYPES, PUBLIC_ASSETS, readAsset } from "./assets.js";
+import { CONTENT_TYPES, gzipAsset, PUBLIC_ASSETS, readAsset } from "./assets.js";
 import { createClaudeSessionLister, findLastPromptAt, findTranscript, readTranscript } from "./claude-log.js";
 import { buildPrompt, claudeStatus as realClaudeStatus, findClaude, findRepoRoot, isClaudeSessionId, launchClaude as realLaunchClaude, launchLabel } from "./claude-launcher.js";
 import { buildHeadlessPrompt, feedbackMessage, runHeadlessTurn } from "./claude-headless.js";
@@ -46,6 +46,8 @@ import { detectEnvironment, parseEnvHeader } from "./environment.js";
 
 export { PUBLIC_ASSETS };
 const ALLOWED_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
+// Loaded by the sandboxed artifact frame: its origin is opaque, so "same-origin" would block them there.
+const FRAME_ASSETS = new Set(["sdk.js", "output-render.js", "vendor/mermaid.min.js"]);
 const PING_INTERVAL_MS = 30000;
 const CONNECT_COOLDOWN_MS = 60000;
 export const AGENT_POLL_MS = 110000; // under Claude Code's default 120 s Bash timeout
@@ -132,6 +134,48 @@ function isCrossSite(req) {
   return o !== `http://${req.headers.host}` && !(req.seePlanForwarded === true && o === `https://${req.headers.host}`);
 }
 
+const REFUSED_LOG_WINDOW_MS = 60000;
+const REFUSED_LOG_MAX = 10;
+
+/**
+ * A request path that is safe to log: no query string, no control or invisible characters, no capabilities.
+ * Decoded first, and any spelling of /artifact/ is cut, so an odd encoding cannot carry a capability through.
+ */
+export function refusedPath(raw) {
+  let p = String(raw ?? "");
+  for (let i = 0; i < 2; i++) {
+    try {
+      p = decodeURIComponent(p);
+    } catch {
+      break;
+    }
+  }
+  p = p.split(/[?#]/)[0].replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "");
+  p = p.replace(/artifact.*$/iu, "artifact/[redacted]").replace(/[0-9a-f]{32,}/gi, "[redacted]");
+  return redactSecrets(p).slice(0, 200);
+}
+
+/** SEC-10: one line per refused (401/403) request, at most REFUSED_LOG_MAX a minute; the rest are only counted. */
+export function createRefusedLog(log, { now = Date.now } = {}) {
+  let start = -Infinity;
+  let lines = 0;
+  let skipped = 0;
+  return (status, method, rawPath) => {
+    if (now() - start >= REFUSED_LOG_WINDOW_MS) {
+      if (skipped) log(`refused: ${skipped} more request(s) not shown`);
+      start = now();
+      lines = 0;
+      skipped = 0;
+    }
+    if (lines >= REFUSED_LOG_MAX) {
+      skipped++;
+      return;
+    }
+    lines++;
+    log(`refused ${status} ${method} ${refusedPath(rawPath)}`);
+  };
+}
+
 const MAX_TIMER_MS = 2147483647;
 const isText = (v) => typeof v === "string" && v.trim() !== "";
 
@@ -196,8 +240,12 @@ export function createServer({
     res.set("X-Content-Type-Options", "nosniff");
     res.set("Referrer-Policy", "no-referrer");
     res.set("Cross-Origin-Resource-Policy", "same-origin");
+    res.on("finish", () => {
+      if (res.statusCode === 401 || res.statusCode === 403) logRefused(res.statusCode, req.method, req.path);
+    });
     next();
   });
+  const logRefused = createRefusedLog(log);
   const events = new EventEmitter();
   const wss = new WebSocketServer({ noServer: true });
   const sockets = new Map(); // key -> Set<WebSocket>
@@ -2197,15 +2245,30 @@ export function createServer({
   app.get("/session/:key", async (req, res, next) => {
     try {
       const session = await store.getSession(req.params.key);
-      if (!session) return res.status(404).json(errorBody("NOT_FOUND", "Unknown session"));
+      if (!session) return sendUnknownSession(req, res);
       res.set("X-Frame-Options", "DENY");
-      res.set("Content-Security-Policy", "frame-ancestors 'none'");
+      res.set("Content-Security-Policy", SESSION_CSP);
       if (!appBuilt()) return sendNotBuilt(res);
-      res.type("html").send(createAppHtml({ baseUrl, title: artifactTitle(session), errorLogFile: errorLogLabel }));
+      res.type("html").send(createAppHtml({ baseUrl, title: artifactTitle(session), errorLogFile: errorLogLabel, route: "/session/$key" }));
     } catch (e) {
       next(e);
     }
   });
+
+  /** A browser gets a page with a way back; everything that does not ask for HTML keeps the JSON body. */
+  function sendUnknownSession(req, res) {
+    res.vary("Accept");
+    if (req.accepts(["json", "html"]) !== "html") return res.status(404).json(errorBody("NOT_FOUND", "Unknown session"));
+    res.set("X-Frame-Options", "DENY");
+    res.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+    res.set("Cache-Control", "no-store");
+    res.status(404).type("html").send(statusPageHtml({
+      title: "Review not found",
+      bodyHtml: `<h1>This review was not found</h1>
+<p>The link may be wrong, or the review may no longer be on this computer.</p>
+<p><a href="/">Go to the dashboard</a> to see your reviews.</p>`,
+    }));
+  }
 
   /** 503 while the React bundle is missing: a small styled page (its own CSP: inline style, no script). */
   function sendNotBuilt(res) {
@@ -2245,16 +2308,14 @@ export function createServer({
       res.set("X-Frame-Options", "DENY");
       res.set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'");
       if (!appBuilt()) return sendNotBuilt(res);
-      res.type("html").send(createAppHtml({ baseUrl, title, errorLogFile: errorLogLabel }));
+      res.type("html").send(createAppHtml({ baseUrl, title, errorLogFile: errorLogLabel, route }));
     });
   }
 
   // Artifact frames: sandboxed (opaque origin) and limited to this server. Plans run their own inline scripts
   // and the bundled Mermaid/SDK (/vendor, /sdk.js); nothing loads from a CDN (the playbooks forbid it), and
   // connect-src/img-src stop a page from sending what it shows to another host.
-  const frameCsp = (scriptSrc = "'self' 'unsafe-inline'") => [
-    "sandbox allow-scripts allow-forms allow-popups",
-    "frame-ancestors 'self'",
+  const contentCsp = (scriptSrc = "'self' 'unsafe-inline'") => [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline'",
@@ -2265,10 +2326,20 @@ export function createServer({
     "object-src 'none'",
     "base-uri 'self'",
   ].join("; ");
+  const frameCsp = (scriptSrc) => `sandbox allow-scripts allow-forms allow-popups; frame-ancestors 'self'; ${contentCsp(scriptSrc)}`;
   const FRAME_CSP = frameCsp();
+  // An old revision is shown with srcDoc, which takes over the review page's policy instead of having its own:
+  // so the review page gets the frame's limits too (without the sandbox, which would break the page itself).
+  const SESSION_CSP = `frame-ancestors 'none'; ${contentCsp()}`;
 
   // T6: artifact frames are sandboxed (opaque origin, so maybe no cookie): their URL carries a capability instead.
   const capOk = (req) => SESSION_KEY.test(req.params.key) && safeEqual(String(req.params.cap ?? ""), capFor(token, req.params.key));
+
+  // The sandboxed frame has an opaque origin, so its own CSS and images count as cross-origin. The capability in the URL still guards them.
+  app.use("/artifact", (req, res, next) => {
+    res.set("Cross-Origin-Resource-Policy", "cross-origin");
+    next();
+  });
 
   app.get("/artifact/:key/:cap/index.html", async (req, res, next) => {
     try {
@@ -2384,10 +2455,23 @@ export function createServer({
   });
 
   for (const name of SERVED_ASSETS) {
-    app.get(`/${name}`, (req, res, next) => {
+    const compressible = [".js", ".css"].includes(path.extname(name));
+    app.get(`/${name}`, async (req, res, next) => {
       try {
-        res.set("Cache-Control", "no-cache");
-        res.type(CONTENT_TYPES[path.extname(name)] ?? "application/octet-stream").send(readAsset(name));
+        let body = readAsset(name);
+        if (compressible) {
+          res.vary("Accept-Encoding");
+          const gz = req.acceptsEncodings("gzip", "identity") === "gzip" ? await gzipAsset(name) : null;
+          if (gz) {
+            body = gz;
+            res.set("Content-Encoding", "gzip");
+          }
+        }
+        // A chunk's name carries its content hash, so it never changes; everything else is revalidated.
+        res.set("Cache-Control", name.startsWith("app/chunks/") ? "public, max-age=31536000, immutable" : "no-cache");
+        if (FRAME_ASSETS.has(name)) res.set("Cross-Origin-Resource-Policy", "cross-origin");
+        // send() makes the ETag from these bytes (so gzip and plain differ), and answers 304 and HEAD.
+        res.type(CONTENT_TYPES[path.extname(name)] ?? "application/octet-stream").send(body);
       } catch (e) {
         next(e);
       }
@@ -2413,12 +2497,16 @@ export function createServer({
   async function onUpgrade(req, socket, head) {
     socket.on("error", () => {});
     const hostHeader = req.headers.host;
-    if (!hostAllowed(hostHeader)) return rejectUpgrade(socket, 403, "Forbidden");
+    const refuse = (status, reason) => {
+      logRefused(status, req.method, req.url);
+      rejectUpgrade(socket, status, reason);
+    };
+    if (!hostAllowed(hostHeader)) return refuse(403, "Forbidden");
     const origin = req.headers.origin;
     if (origin !== undefined && !sameOriginSource(req, origin)) {
-      return rejectUpgrade(socket, 403, "Forbidden");
+      return refuse(403, "Forbidden");
     }
-    if (!authed(req)) return rejectUpgrade(socket, 401, "Unauthorized"); // T5: the cookie (or the CLI's bearer)
+    if (!authed(req)) return refuse(401, "Unauthorized"); // T5: the cookie (or the CLI's bearer)
     let pathname;
     try {
       pathname = new URL(req.url, "http://localhost").pathname;

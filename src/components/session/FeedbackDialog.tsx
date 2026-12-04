@@ -81,7 +81,7 @@ function FeedbackForm({ onClose }: { onClose: () => void }) {
         value={text}
         onChange={(e) => setText(e.target.value)}
         aria-describedby={`${id}-error`}
-        className="rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
+        className="rounded-md border border-muted bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
       />
       <p id={`${id}-error`} role="alert" className="min-h-6 text-danger">
         {error}

@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { ALLOW_RULE, clock } from '../../lib/session';
+import { CodeBox } from '../shared/CodeBox';
 import { useSessionContext } from './useSession';
 
 const button =
@@ -7,7 +8,7 @@ const button =
 const primary = `${button} bg-accent font-medium text-accent-fg! hover:opacity-90`;
 
 const dot: Record<string, string> = {
-  connected: 'bg-green-600',
+  connected: 'bg-ok',
   working: 'bg-accent',
   stuck: 'bg-danger',
 };
@@ -98,9 +99,13 @@ export const ConnectionCard = memo(function ConnectionCard({
         </button>
       </div>
       {buttons.showCommand ? (
-        <pre className="overflow-auto rounded-md bg-page p-2 text-xs whitespace-pre-wrap">
-          {launch?.command}
-        </pre>
+        <CodeBox
+          code={launch?.command ?? ''}
+          label="Command that connects Claude"
+          language="bash"
+          title="Terminal"
+          wrap
+        />
       ) : null}
       {buttons.manual ? (
         <details>
@@ -108,10 +113,22 @@ export const ConnectionCard = memo(function ConnectionCard({
           <p className="my-1 text-muted">
             Ask your agent to run this in the project folder, and to run it again each time it returns:
           </p>
-          <code className="mr-2 text-xs break-all">{poll}</code>
-          <button type="button" onClick={() => copy(poll, 'Poll command copied')} className={button}>
-            Copy
-          </button>
+          <CodeBox
+            code={poll}
+            label="Poll command"
+            language="bash"
+            title="Terminal"
+            wrap
+            action={
+              <button
+                type="button"
+                onClick={() => copy(poll, 'Poll command copied')}
+                className="px-2 py-1 text-xs font-medium text-fg bg-surface border border-line rounded hover:bg-page focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                Copy
+              </button>
+            }
+          />
         </details>
       ) : null}
     </section>
