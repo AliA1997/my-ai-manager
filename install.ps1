@@ -38,16 +38,22 @@ try {
   New-Item -ItemType Directory -Force -Path $installDir | Out-Null
   Get-Process -Name "see-plan", "see" -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$installDir*" } | Stop-Process -Force
   foreach ($f in @("see-plan.exe", "LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt", "README.md")) {
-    Copy-Item -Force (Join-Path $unpacked $f) $installDir
+    # A program that was just stopped can stay locked for a moment: retry.
+    for ($try = 1; ; $try++) {
+      try { Copy-Item -Force (Join-Path $unpacked $f) $installDir; break }
+      catch { if ($try -ge 10) { throw }; Start-Sleep -Milliseconds 500 }
+    }
   }
   # `see` is the main command; `see-plan` stays as an alias.
   Copy-Item -Force (Join-Path $installDir "see-plan.exe") (Join-Path $installDir "see.exe")
 
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
   $parts = @($userPath -split ";" | Where-Object { $_ })
-  if ($parts -notcontains $installDir) {
-    [Environment]::SetEnvironmentVariable("Path", (($parts + $installDir) -join ";"), "User")
-    Write-Host "Added $installDir to your user PATH (open a new terminal to use it)."
+  # First on the PATH, so an older copy (for example from npm) never wins.
+  if ($parts.Count -eq 0 -or $parts[0] -ne $installDir) {
+    $rest = @($parts | Where-Object { $_ -ne $installDir })
+    [Environment]::SetEnvironmentVariable("Path", ((@($installDir) + $rest) -join ";"), "User")
+    Write-Host "Put $installDir first on your user PATH (open a new terminal to use it)."
   }
   $env:Path = "$installDir;$env:Path"
 
@@ -62,6 +68,12 @@ try {
 
   $v = & (Join-Path $installDir "see.exe") --version
   Write-Host "see $v installed to $installDir (see-plan still works)."
+  # A server from an older release may still be running (an npm one, for example).
+  try { & (Join-Path $installDir "see.exe") stop | Out-Null } catch { Write-Host "Could not stop a running server; run: see stop" }
+  if ($env:SEE_PLAN_NO_OPEN -ne "1" -and -not $env:CI) {
+    Write-Host "Opening the dashboard ..."
+    try { & (Join-Path $installDir "see-plan.exe") } catch { Write-Host "Could not open the dashboard; run: see" }
+  }
   Write-Host "Next: see --help"
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

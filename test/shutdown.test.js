@@ -8,7 +8,7 @@ import path from "node:path";
 import WebSocket from "ws";
 import { authHeaders, createServer } from "./helpers/authed-server.js";
 import { SessionStore } from "../src/session-store.js";
-import { run } from "../src/cli.js";
+import { isOlderRelease, run } from "../src/cli.js";
 
 async function setup(t) {
   const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), "mla-stop-"));
@@ -139,4 +139,35 @@ test("a late second server exits 0 and never overwrites server.json; an old serv
   const err = JSON.parse(o2.stdout());
   assert.equal(err.error.code, "SERVER_OUTDATED");
   assert.match(err.next_step, /see stop/);
+});
+
+test("a server from an older release is stopped and replaced", async (t) => {
+  assert.equal(isOlderRelease("4.3.2", "4.3.3"), true);
+  assert.equal(isOlderRelease("4.9.0", "4.10.0"), true);
+  assert.equal(isOlderRelease("4.3.3", "4.3.3"), false);
+  assert.equal(isOlderRelease("5.0.0", "4.3.3"), false);
+  assert.equal(isOlderRelease("t", "4.3.3"), false);
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "mla-upgrade-"));
+  let stops = 0;
+  const old = http.createServer((req, res) => {
+    if (req.url === "/shutdown") {
+      stops++;
+      res.on("finish", () => { old.close(); old.closeAllConnections(); });
+    }
+    res.end(JSON.stringify({ ok: true, app: "my-lavish-axi", version: "3.2.0" }));
+  });
+  await new Promise((r) => old.listen(0, "127.0.0.1", r));
+  const port = old.address().port;
+  const env = { ...process.env, MY_LAVISH_STATE_DIR: dir, MY_LAVISH_PORT: String(port), MY_LAVISH_NO_OPEN: "1", MY_LAVISH_SERVER_WINDOW: "hidden", MY_LAVISH_ERROR_LOG: path.join(dir, "e.json") };
+  t.after(async () => {
+    old.close();
+    await run(["stop"], fakeIo(env).io).catch(() => {});
+    await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+  });
+  const home = fakeIo(env);
+  assert.equal(await run(["--json"], home.io), 0, home.stdout());
+  assert.equal(stops, 1);
+  const out = JSON.parse(home.stdout());
+  assert.equal(out.server.started, true);
+  assert.ok(out.dashboard.url);
 });

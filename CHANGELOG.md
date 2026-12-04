@@ -6,6 +6,20 @@
 
 The rest of the 2026-11-03 plan (`docs/superpowers/plans/2026-11-03-logs-sessions-plans-fixes.md`, Tasks 2–4): log hand-off, session management and plan management. Its stage inference for plan folders and its Claude-session cache shipped early (0.3.0, and again in 3.2.0).
 
+## [3.3.4] - 2026-12-03
+
+Easier upgrades and the Claude GitHub Action. Contains everything in 4.3.3, despite the lower number. The automatic server replacement does not apply to servers running 4.x; run `see stop` for those.
+
+### Added
+- **Claude GitHub Action:** owners, members and collaborators can write `@claude` in an issue or pull request.
+
+### Changed
+- **The installers replace any older release:** they stop its server, put the new `see` and `see-plan` first on your PATH, and open the dashboard (`SEE_PLAN_NO_OPEN=1` skips that).
+- **`see --help`** also lists `see-plan`.
+
+### Fixed
+- **Old pages after an upgrade:** a newer `see` or `see-plan` now stops an older running server and starts its own.
+
 ## [4.3.3] - 2026-12-02
 
 Refreshed examples and steadier automated checks. The app itself works the same as 4.3.2. Not breaking.
