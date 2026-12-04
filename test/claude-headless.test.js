@@ -5,6 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NOT_SIGNED_IN, feedbackMessage, headlessArgs, runHeadlessTurn } from "../src/claude-headless.js";
+import { createServer } from "./helpers/authed-server.js";
+import { SessionStore } from "../src/session-store.js";
 import { ClaudeWatcher, addUsage, emptyUsage } from "../src/claude-watch.js";
 
 const ID = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
@@ -85,4 +87,90 @@ test("the watcher hears a transcript change without polling", async (t) => {
 test("the signed-out check matches real auth errors and nothing else", () => {
   for (const m of ["Invalid API key · Please run /login", "Not logged in · Please run /login", "OAuth token has expired", "API Error: 401 authentication_error", "403 Forbidden"]) assert.ok(NOT_SIGNED_IN.test(m), m);
   for (const m of ["Edited AUTHORS file", "Prompt is too long: 4031 tokens", "Added a login page to the app", "Cannot read the sign in form"]) assert.ok(!NOT_SIGNED_IN.test(m), m);
+});
+
+test("the dashboard still shows Claude as connected between turns", async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mla-idle-"));
+  const file = path.join(tmp, "a.html");
+  fs.writeFileSync(file, "<html><body>hi</body></html>");
+  let turns = 0;
+  const srv = createServer({
+    store: new SessionStore(path.join(tmp, "state")), stateDir: path.join(tmp, "state"), port: 0, version: "t", presenceGraceMs: 0,
+    claudeDir: path.join(tmp, "claude"), errorLogFile: path.join(tmp, "e.json"),
+    findClaudePath: async () => "claude",
+    runTurn: async () => { turns++; return { text: "hi", usage: emptyUsage() }; },
+  });
+  const { baseUrl } = await srv.listen();
+  t.after(async () => {
+    await srv.close();
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const post = async (p, body) => (await fetch(baseUrl + p, { method: "POST", headers: { "content-type": "application/json", origin: baseUrl }, body: JSON.stringify(body) })).json();
+  const { key } = await post("/api/sessions", { file });
+  const agent = async () => (await (await fetch(`${baseUrl}/api/sessions`)).json()).sessions.find((x) => x.key === key)?.agent ?? null;
+  assert.equal(await agent(), null);
+  assert.equal((await post(`/api/${key}/connect-claude`, {})).ok, true);
+  const deadline = Date.now() + 5000;
+  while ((turns === 0 || (await agent()) === "working") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setTimeout(r, 200)); // the turn has wound down
+  assert.equal(turns, 1);
+  assert.equal(await agent(), "claude");
+});
+
+test("sign out stops the running turn, and Claude can be connected again", async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mla-out-"));
+  const file = path.join(tmp, "a.html");
+  fs.writeFileSync(file, "<html><body>hi</body></html>");
+  const signals = [];
+  const srv = createServer({
+    store: new SessionStore(path.join(tmp, "state")), stateDir: path.join(tmp, "state"), port: 0, version: "t", presenceGraceMs: 0,
+    claudeDir: path.join(tmp, "claude"), errorLogFile: path.join(tmp, "e.json"),
+    findClaudePath: async () => "claude",
+    runTurn: ({ signal }) => new Promise((resolve, reject) => {
+      signals.push(signal);
+      signal.addEventListener("abort", () => reject(new Error("stopped")));
+      if (signals.length > 1) resolve({ text: "again", usage: emptyUsage() });
+    }),
+  });
+  const { baseUrl } = await srv.listen();
+  t.after(async () => {
+    await srv.close();
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const post = (p, body = {}) => fetch(baseUrl + p, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", origin: baseUrl }, body: JSON.stringify(body) });
+  const { key } = await (await post("/api/sessions", { file })).json();
+  assert.equal((await post(`/api/${key}/connect-claude`)).status, 200);
+  assert.equal(signals.length, 1);
+  assert.equal((await post("/api/auth/signout")).status, 200);
+  assert.equal(signals[0].aborted, true);
+  const summary = async () => (await (await fetch(`${baseUrl}/api/sessions`)).json()).sessions.find((x) => x.key === key);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual([(await summary()).status, (await summary()).agent], ["ended", null]);
+  assert.equal((await post("/api/sessions", { file, reopen: true })).status, 200);
+  assert.equal((await post(`/api/${key}/connect-claude`)).status, 200, "not ALREADY_CONNECTED");
+  assert.equal(signals.length, 2);
+});
+
+test("an aborted turn ends the process: the whole tree on Windows", async () => {
+  for (const platform of ["win32", "linux"]) {
+    const started = [];
+    let killed = 0;
+    const spawnFn = (cmd, args) => {
+      const child = fakeChild("");
+      child.stdin.end = () => {};
+      child.pid = 4321;
+      child.kill = () => killed++;
+      started.push([cmd, args]);
+      return child;
+    };
+    const c = new AbortController();
+    const turn = runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "x", signal: c.signal }, { spawnFn, platform });
+    c.abort();
+    await assert.rejects(turn, { code: "CLAUDE_STOPPED" });
+    if (platform === "win32") {
+      assert.match(started[1][0], /\\System32\\taskkill\.exe$/);
+      assert.deepEqual(started[1][1], ["/pid", "4321", "/t", "/f"]);
+    }
+    else assert.equal(killed, 1);
+  }
 });

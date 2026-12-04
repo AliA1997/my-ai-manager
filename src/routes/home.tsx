@@ -19,7 +19,11 @@ const SESSION_KEY = /^[0-9a-f]{16}$/;
  * notifications) start loading alongside and fill in later; one that fails only leaves its own panel empty.
  */
 export async function loader(queryClient: QueryClient): Promise<void> {
-  const home = queryClient.ensureQueryData(homeQuery());
+  // Asked again on each visit: an old answer could open the Connect Claude dialog while Claude is connected.
+  // With no answer now (a lost connection), the last one is kept.
+  const home = queryClient.fetchQuery({ ...homeQuery(), staleTime: 0 }).catch((error: unknown) => {
+    if (queryClient.getQueryData(homeQuery().queryKey) === undefined) throw error;
+  });
   void Promise.all([
     queryClient.prefetchQuery(errorsQuery('session', {})),
     queryClient.prefetchQuery(recentNotificationsQuery()),

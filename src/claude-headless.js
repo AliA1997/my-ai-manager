@@ -3,6 +3,7 @@
 // The first turn starts the conversation (--session-id), later turns continue it (--resume). Nothing polls:
 // the server runs a turn when feedback arrives, and the reply comes back when the run ends.
 import { spawn } from "node:child_process";
+import path from "node:path";
 import { isCmdShim } from "./claude-launcher.js";
 
 export const TURN_TIMEOUT_MS = 30 * 60 * 1000;
@@ -43,10 +44,11 @@ export const NOT_SIGNED_IN = /not logged in|not signed in|\/login\b|invalid api 
 
 /**
  * Runs one turn. Resolves { text, session_id, usage } or rejects with CLAUDE_NOT_SIGNED_IN, CLAUDE_FAILED or
- * CLAUDE_TIMEOUT. Uses whatever login `claude` already has on this computer.
+ * CLAUDE_TIMEOUT, or CLAUDE_STOPPED when `signal` aborts (sign out). Uses whatever login `claude` already has on this computer.
  */
-export function runHeadlessTurn({ claudePath, sessionId, resume = false, prompt, cwd, timeoutMs = TURN_TIMEOUT_MS }, { spawnFn = spawn, platform = process.platform } = {}) {
+export function runHeadlessTurn({ claudePath, sessionId, resume = false, prompt, cwd, timeoutMs = TURN_TIMEOUT_MS, signal }, { spawnFn = spawn, platform = process.platform } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(headlessError("CLAUDE_STOPPED", "Claude was stopped"));
     // claude.cmd needs a shell on Windows; every argument here is a fixed flag or a UUID, so that is safe.
     // The shell joins the command line unquoted, so quote the path (e.g. C:\Program Files\...\claude.cmd).
     const useShell = platform === "win32" && isCmdShim(claudePath);
@@ -64,6 +66,17 @@ export function runHeadlessTurn({ claudePath, sessionId, resume = false, prompt,
       reject(headlessError("CLAUDE_TIMEOUT", `Claude did not finish within ${Math.round(timeoutMs / 60000)} minutes`));
     }, timeoutMs);
     timer.unref?.();
+    const stop = () => {
+      clearTimeout(timer);
+      // Windows: end the whole tree, because the child may be the shell around claude.cmd.
+      if (platform === "win32" && child.pid) {
+        const killer = spawnFn(path.win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true });
+        killer.on("error", () => child.kill());
+      } else child.kill();
+      reject(headlessError("CLAUDE_STOPPED", "Claude was stopped"));
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    child.on("close", () => signal?.removeEventListener("abort", stop));
     child.stdout.on("data", (d) => { if (out.length < MAX_OUTPUT) out += d; });
     child.stderr.on("data", (d) => { if (err.length < 16384) err += d; });
     child.on("error", (e) => {

@@ -198,6 +198,30 @@ test('the dashboard explains an empty state', async () => {
   }
 });
 
+test('coming back to the dashboard checks again whether Claude is connected', async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  let stub = stubFetch({ 'GET /api/sessions': { sessions: [], workflows: [] } });
+  try {
+    await loader(queryClient);
+  } finally {
+    stub.restore();
+  }
+  stub = stubFetch({ 'GET /api/sessions': home });
+  try {
+    await loader(queryClient);
+    assert.deepEqual(queryClient.getQueryData(['home']), home);
+  } finally {
+    stub.restore();
+  }
+  stub = stubFetch({}); // the server does not answer: the last data stays
+  try {
+    await loader(queryClient);
+    assert.deepEqual(queryClient.getQueryData(['home']), home);
+  } finally {
+    stub.restore();
+  }
+});
+
 test('the dashboard asks the person to connect Claude when no agent is connected', async () => {
   const stub = stubFetch({ 'GET /api/sessions': { sessions: [], workflows: [] } });
   try {
