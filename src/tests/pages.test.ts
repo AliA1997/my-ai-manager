@@ -154,6 +154,34 @@ test('errors page: only Sessions outside a project, with recent projects linked;
   }
 });
 
+test('A11Y-8: no-match text sits in a status region that is there even when the list has rows', async () => {
+  const config = { config: { deletionRule: { type: 'notify-only', threshold: 10 } }, dir: '/d' };
+  const note = { id: 'n1', kind: 'error', title: 'New error', message: 'm', read: true };
+  for (const [items, want] of [
+    [[note], /<div role="status"><\/div>/],
+    [[], /<div role="status"><p class="py-6 text-muted">No notifications match\.<\/p><\/div>/],
+  ] as const) {
+    const stub = stubFetch({
+      'GET /api/data/notifications': page([...items]),
+      'GET /api/data/config': config,
+    });
+    try {
+      assert.match(await renderRoute('/notifications?q=zzz'), want);
+    } finally {
+      stub.restore();
+    }
+  }
+  const stub = stubFetch({ ...errorRoutes, 'GET /api/errors?': page([]) });
+  try {
+    assert.match(
+      await renderRoute(`/errors?project=${KEY}&q=zzz`),
+      /<div role="status"><p class="py-6 text-muted">No errors match this search\.<\/p><\/div>/,
+    );
+  } finally {
+    stub.restore();
+  }
+});
+
 test('notifications page: list, filter, unread button, download link and settings form', async () => {
   const stub = stubFetch({
     'GET /api/data/notifications': {

@@ -49,22 +49,9 @@ export function timeAgo(iso: string, now: number = Date.now()): string {
   return `${Math.round(min / 1440)} d ago`;
 }
 
-export function dirName(path: string): string {
-  const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-  return i > 0 ? path.slice(0, i) : '';
-}
-
 export function featureName(s: Pick<HomeSession, 'workflow_id'>, workflows: readonly Workflow[]): string {
   if (!s.workflow_id) return '';
   return workflows.find((w) => w.id === s.workflow_id)?.name ?? 'feature';
-}
-
-/** The folder the New feature form starts with: the newest feature's, else the newest loose session's. */
-export function defaultDir({ sessions, workflows }: HomeData): string {
-  const wf = sortWorkflows(workflows)[0];
-  if (wf) return wf.dir;
-  const loose = sessions.filter((s) => !s.workflow_id).sort(newest)[0];
-  return loose ? dirName(loose.file) : '';
 }
 
 /** Checks a pushed message before it replaces the page data (SEC-12). */

@@ -6,7 +6,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { useSessionContext } from './useSession';
 
 const track: Record<string, string> = {
-  done: 'border-green-700 text-fg',
+  done: 'border-approve text-fg',
   current: 'border-accent font-semibold text-fg',
   locked: 'border-line text-muted',
   skipped: 'border-line text-muted line-through',

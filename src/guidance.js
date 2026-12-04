@@ -121,11 +121,11 @@ export const PLAYBOOKS = [
 ];
 
 export const HOME_USAGE = [
-  "see <file.html|file.md>  open the plan in the browser (--with-claude also starts Claude in a new terminal; --stage <name>)",
+  "see <file.html|file.md>  open the plan in the browser (--with-claude also starts Claude headless, with no window; --stage <name>)",
   "see open <file> <file...>  one review with a tab per file: .html .md .mmd, images, .txt .log .json .csv",
   "see add <primary> <file...>  add outputs to a running review; see remove <primary> <output-id> takes one out",
   "see poll <file>          wait for the human's feedback; agent polls return about every 1:50, run again (--agent-reply, --agent-reply-file, --timeout-ms, --claude-session, --agent)",
-  "see reply <file>         post a chat reply without polling (--agent-reply)",
+  "see reply <file>         post a chat reply without polling (--agent-reply, --agent-reply-file)",
   "see end <file>           end the session",
   "see status <file>        read-only: session status, stage, listening, queued notes (never takes feedback)",
   "see stage <file> [name]  read or set the stage label: plan, interrogation, implementation, verification, none",
@@ -143,7 +143,7 @@ export const HOME_USAGE = [
   "see migrate              move data from the legacy state and ~/claude-errors folders to the platform standard (--dry-run)",
   "see stop                 stop the local server",
   "see logout               sign out every browser (a new browser key)",
-  "see url [file|dashboard|logs|errors]  print a one-time sign-in link for a page (works once, for a minute)",
+  "see url [file|dashboard|logs|errors]  print a one-time sign-in link for a page (works once, for a minute; --dir picks the folder for errors)",
   "flags: --json, --no-open, --reopen, --with-claude, --agent, --stage <name>, --claude-session <id>, --timeout-ms <ms>, --agent-reply <text>, --agent-reply-file <file|->, --requirements <file|->, --dir <dir>, --limit <n>, --context <name>, --severity <name>, --dry-run, --yes, --version (-v, -V), --help (-h)",
   "env: MY_LAVISH_PORT, MY_LAVISH_STATE_DIR, MY_LAVISH_DATA_DIR, MY_LAVISH_ERROR_LOG, MY_LAVISH_NO_OPEN, MY_LAVISH_SERVER_WINDOW, MY_LAVISH_IDLE_TIMEOUT_MS, MY_LAVISH_ALLOWED_HOSTS, MY_LAVISH_LAUNCHER, MY_LAVISH_TERMINAL, USE_ERROR_SEARCH, USE_PINECONE, PINECONE_API_KEY, PINECONE_INDEX, PINECONE_NAMESPACE",
 ].join("\n");
@@ -155,7 +155,7 @@ export const HOME_USAGE = [
 export const COMMANDS = [
   { name: "<file>", group: "Core loop", usage: "see <file.html|file.md> [--with-claude] [--stage <name>] [--reopen] [--no-open]", about: "open a plan in the browser for review" },
   { name: "poll", group: "Core loop", usage: "see poll <file> [--agent-reply <text> | --agent-reply-file <file|->] [--timeout-ms <ms>] [--claude-session <id>] [--agent]", about: "wait for the human's feedback (agent polls return about every 1:50: run again)" },
-  { name: "reply", group: "Core loop", usage: "see reply <file> --agent-reply <text>", about: "post a chat reply without polling" },
+  { name: "reply", group: "Core loop", usage: "see reply <file> --agent-reply <text> | --agent-reply-file <file|->", about: "post a chat reply without polling" },
   { name: "end", group: "Core loop", usage: "see end <file>", about: "end the session" },
   { name: "status", group: "Core loop", usage: "see status <file>", about: "read-only: status, stage, listening, queued notes" },
   { name: "stage", group: "Core loop", usage: "see stage <file> [plan|interrogation|implementation|verification|none]", about: "read or set the stage label" },
@@ -169,9 +169,9 @@ export const COMMANDS = [
   { name: "error-logs", group: "Errors", usage: "see error-logs [--dir <dir>] [--no-open]", about: "open the error log tabs for this project" },
   { name: "errors", group: "Errors", usage: "see errors similar <text> [--limit <n>] [--context plan|session] [--severity <name>]\nsee errors store", about: "past errors like <text>, or where error records live (needs USE_ERROR_SEARCH=true)" },
   { name: "paths", group: "Diagnostics", usage: "see paths", about: "every folder and file see uses, and why" },
-  { name: "url", group: "Diagnostics", usage: "see url [file|dashboard|logs|errors]", about: "print a one-time sign-in link (works once, for a minute)" },
+  { name: "url", group: "Diagnostics", usage: "see url [file|dashboard|logs|errors] [--dir <dir>]", about: "print a one-time sign-in link (works once, for a minute)" },
   { name: "migrate", group: "Diagnostics", usage: "see migrate [--dry-run]", about: "move legacy data folders to the platform standard" },
-  { name: "prune", group: "Diagnostics", usage: "see prune [--yes]", about: "list sessions whose file is gone; --yes removes them" },
+  { name: "prune", group: "Diagnostics", usage: "see prune [--dry-run] [--yes]", about: "list sessions whose file is gone; --yes removes them" },
   { name: "dashboard", group: "Server", usage: "see dashboard [--no-open]", about: "open the dashboard (bare `see` does the same)" },
   { name: "stop", group: "Server", usage: "see stop", about: "stop the local server" },
   { name: "logout", group: "Server", usage: "see logout", about: "sign out every browser" },
@@ -189,7 +189,7 @@ export const ENV_HELP = [
   ["MY_LAVISH_SERVER_WINDOW", "auto | window | tmux | hidden"],
   ["MY_LAVISH_IDLE_TIMEOUT_MS", "idle shutdown in ms, or off"],
   ["MY_LAVISH_ALLOWED_HOSTS", "extra host names the server accepts"],
-  ["MY_LAVISH_LAUNCHER", "how Connect Claude starts Claude: auto | terminal | tmux | copy | off"],
+  ["MY_LAVISH_LAUNCHER", "off hides Connect Claude on review pages; Claude itself always runs headless"],
   ["MY_LAVISH_TERMINAL", "custom terminal as a JSON argv containing \"{cmd...}\""],
   ["USE_ERROR_SEARCH", "true = enable `see errors`"],
   ["USE_PINECONE, PINECONE_API_KEY", "share error records through Pinecone"],

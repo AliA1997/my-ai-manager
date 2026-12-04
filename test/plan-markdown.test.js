@@ -76,3 +76,15 @@ test("generatedSourceFor finds the sibling md", async (t) => {
   await fs.promises.writeFile(lonely, renderPlanHtml("# x", { title: "x" }));
   assert.equal(await generatedSourceFor(lonely), null);
 });
+
+test("fenced code is coloured inside the same pre and code, and stays escaped text", () => {
+  const md = "```js\nconst a = '<b>&\"'; // hi\n```\n\n```nope\n<i>\n```\n\n```mermaid\ngraph TD; A-->B\n```";
+  const html = renderPlanHtml(md, { title: "x" });
+  assert.match(html, /<pre><code class="language-js"><span class="see-tok see-k">const<\/span> a = /);
+  const body = html.slice(html.indexOf("<body>"));
+  assert.ok(!body.includes("<b>") && !body.includes("<i>"), "code never becomes markup");
+  assert.equal(body.match(/<pre><code class="language-js">(.*?)<\/code>/s)[1].replace(/<\/?span[^>]*>/g, ""), "const a = &#39;&lt;b&gt;&amp;&quot;&#39;; // hi\n", "the text is unchanged");
+  assert.match(body, /<pre><code class="language-mermaid">graph TD; A--&gt;B/, "a diagram's source is left alone");
+  assert.match(html, /prefers-color-scheme:dark/);
+  assert.match(html, /:has\(>code\.language-js\)::before\{content:"JavaScript"\}/);
+});

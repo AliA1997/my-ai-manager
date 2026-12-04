@@ -74,8 +74,11 @@ const OutputTabs = memo(function OutputTabs() {
 export const ArtifactFrame = memo(function ArtifactFrame() {
   const s = useSessionContext();
   const viewing = s.ui.viewing;
+  // A frame's prefers-color-scheme follows this element's color-scheme. Markdown pages get the app's light or dark
+  // side that way; any other page keeps seeing the system's own.
+  const markdown = s.outputs.find((o) => o.id === s.currentOutput)?.kind === 'markdown';
   return (
-    <main className="flex min-w-0 flex-1 flex-col" aria-label="Artifact under review">
+    <main className="flex h-[70vh] min-w-0 flex-none flex-col md:h-auto md:flex-1" aria-label="Artifact under review">
       {viewing ? (
         <div
           role="status"
@@ -101,7 +104,7 @@ export const ArtifactFrame = memo(function ArtifactFrame() {
         sandbox="allow-scripts allow-forms allow-popups"
         src={s.frameSrc}
         {...(viewing ? { srcDoc: viewing.html } : {})}
-        className="w-full flex-1 border-0 bg-white"
+        className={`w-full flex-1 border-0 bg-white ${markdown ? '' : 'scheme-light-dark'}`}
       />
     </main>
   );

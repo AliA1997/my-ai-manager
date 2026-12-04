@@ -3,6 +3,7 @@ import { memo, useCallback, useRef, useState, type FormEvent } from 'react';
 import { errorLogLabel } from '../../lib/env';
 import { refOf, projectLabel, withLogged } from '../../lib/logs';
 import { logKey, sessionLogKey, sessionLogQuery, sessionsQuery } from '../../lib/queries';
+import { scrollPanelToEnd } from '../../lib/scroll';
 import { LOG_TAG, newPromptId, timeAgo, type QueuedPrompt } from '../../lib/session';
 import { SEVERITY_TITLES } from '../../lib/severity';
 import type { LogRow, LogState, Severity } from '../../lib/types';
@@ -67,7 +68,7 @@ function Picker({ onAttached }: { onAttached: () => void }) {
             autoComplete="off"
             placeholder="Filter by prompt, project or id"
             onChange={(e) => setFind(e.target.value)}
-            className="rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
+            className="rounded-md border border-muted bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
           />
         </>
       ) : null}
@@ -130,7 +131,7 @@ function Picker({ onAttached }: { onAttached: () => void }) {
           spellCheck={false}
           placeholder="Or paste a Claude session id"
           onChange={(e) => setTyped(e.target.value)}
-          className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
+          className="min-w-0 flex-1 rounded-md border border-muted bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
         />
         <button type="submit" disabled={attaching || typed.trim() === ''} className={button}>
           {attaching ? 'Attaching…' : 'Attach'}
@@ -171,7 +172,7 @@ export const ClaudeLogTab = memo(function ClaudeLogTab() {
   const followBottom = useCallback(
     (node: HTMLDivElement | null) => {
       if (node && data?.stick && data.entries.length > 0 && !pickerOpen)
-        node.scrollIntoView({ block: 'end' });
+        scrollPanelToEnd(node);
     },
     [data?.stick, data?.entries.length, pickerOpen],
   );
@@ -272,7 +273,7 @@ export const ClaudeLogTab = memo(function ClaudeLogTab() {
       role="tabpanel"
       aria-labelledby="tab-log"
       hidden={!visible}
-      className="flex-1 overflow-auto"
+      className="flex-1 max-h-[60vh] overflow-auto md:max-h-none"
     >
       {id ? (
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">

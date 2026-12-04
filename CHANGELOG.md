@@ -6,6 +6,33 @@
 
 The rest of the 2026-11-03 plan (`docs/superpowers/plans/2026-11-03-logs-sessions-plans-fixes.md`, Tasks 2–4): log hand-off, session management and plan management. Its stage inference for plan folders and its Claude-session cache shipped early (0.3.0, and again in 3.2.0).
 
+## [3.4.5] - 2026-12-03
+
+Notes work again in Chrome, plus themes, code boxes, and security, speed and usability fixes.
+
+### Added
+- **Themes:** White, Dark, Monochrome and Black Blue, from the Theme picker in the header. The default still follows the system.
+- **Code boxes** in the style of Visual Studio Code, in the app and in Markdown plans. Existing plans get them when their page is next regenerated.
+- **CI** runs `npm audit` on the shipped dependencies.
+
+### Changed
+- **Faster:** CLI commands no longer load the web server, the dashboard does not wait for its side panels, files are compressed, and page code is cached and preloaded.
+- **Phones:** the review page stacks the plan above the panel.
+- **Keyboard and screen readers:** focus returns after menus close, Escape closes Revision, empty results are announced, and field outlines are clearer.
+- **Clearer messages:** an unknown review link shows a friendly page, a failed "Log as error" keeps your text, a failed copy says so, and the help text is corrected.
+
+### Removed
+- **The "+ New feature" buttons and form.** Use `see feature start <name> --requirements <file>`. Existing features stay on the dashboard.
+
+### Fixed
+- **Notes, diagrams and a plan's own CSS and images** were blocked by Chrome on review pages.
+
+### Security
+- Old plan revisions follow the same network limits as the current one.
+- More kinds of passwords and keys are masked; log lines cannot be forged; refused requests are logged.
+- New state folders and files are private to you on macOS and Linux, and a new `data/` folder is ignored by git.
+- `ws` 8.23.1 (GHSA-37g9-w4hg-h9qr). Release builds no longer hold a write token.
+
 ## [3.3.4] - 2026-12-03
 
 Easier upgrades and the Claude GitHub Action. Contains everything in 4.3.3, despite the lower number. The automatic server replacement does not apply to servers running 4.x; run `see stop` for those.

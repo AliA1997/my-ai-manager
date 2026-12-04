@@ -67,7 +67,7 @@ function RateForm({
         readOnly={locked}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
-        className="rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
+        className="rounded-md border border-muted bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
       />
       <p className="text-xs text-muted">A severity can be set once. Esc to cancel.</p>
       <p role="alert" className="min-h-6 text-danger">

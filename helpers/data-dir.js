@@ -11,11 +11,20 @@ export function dataDirFor({ env = process.env, cwd = process.cwd() } = {}) {
 
 /**
  * Creates `data/` and one folder per domain, only for what is missing. Never touches existing files.
+ * New folders are 0700 (an existing folder keeps its mode). A new `data/` gets a .gitignore, so review data is
+ * never committed by accident.
  * Returns { dir, created } where `created` is true when `data/` did not exist before this call.
  */
 export function ensureDataDir(dir) {
   const created = !fs.existsSync(dir);
-  fs.mkdirSync(dir, { recursive: true });
-  for (const domain of DOMAINS) fs.mkdirSync(path.join(dir, domain), { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const domain of DOMAINS) fs.mkdirSync(path.join(dir, domain), { recursive: true, mode: 0o700 });
+  if (created) {
+    try {
+      fs.writeFileSync(path.join(dir, ".gitignore"), "*\n", { flag: "wx", mode: 0o600 });
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e; // another process made it first
+    }
+  }
   return { dir, created };
 }

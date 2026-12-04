@@ -3,11 +3,10 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { memo, useCallback, useRef, type FormEvent, type ReactNode } from 'react';
 import { homeQuery } from '../../lib/queries';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ThemePicker } from './ThemePicker';
 
 type Props = {
   title: string;
-  /** Page actions shown after the page links (for example a "New feature" button). */
-  links?: ReactNode;
   /** A project filter the "Claude logs" and "Error logs" links carry, so the page you land on stays filtered. */
   claudeProject?: string;
   errorsProject?: string;
@@ -33,7 +32,6 @@ const exact = { exact: true, includeSearch: false } as const;
 /** The page banner: product name, one h1 (A11Y-9), the page links (the current one marked) and, apart on the right, sign-out. */
 export const PageHeader = memo(function PageHeader({
   title,
-  links,
   claudeProject,
   errorsProject,
   agentConnected,
@@ -73,7 +71,7 @@ export const PageHeader = memo(function PageHeader({
         </a>
         <nav
           aria-label="Pages"
-          className="order-last flex basis-full items-center gap-1 min-w-0 overflow-x-auto [scrollbar-width:none] md:order-none md:basis-auto md:flex-1"
+          className="order-last flex flex-1 basis-40 items-center gap-1 min-w-0 overflow-x-auto [scrollbar-width:none] lg:order-none"
         >
           <Link to="/" activeOptions={exact} preload="intent" className={tab}>
             Dashboard
@@ -102,8 +100,8 @@ export const PageHeader = memo(function PageHeader({
           <Link to="/help" activeOptions={prefix} preload="intent" className={tab}>
             Help
           </Link>
-          {links ? <span className="flex items-center gap-3 ml-2">{links}</span> : null}
         </nav>
+        <ThemePicker />
         <form
           ref={formRef}
           method="post"
@@ -125,7 +123,7 @@ export const PageHeader = memo(function PageHeader({
         </form>
       </div>
       {showTitle ? (
-        <div className="px-6 pt-6">
+        <div className="px-6 pt-6 pb-2 bg-page">
           <h1 className="text-2xl font-semibold text-fg">{title}</h1>
         </div>
       ) : null}

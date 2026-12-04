@@ -16,8 +16,8 @@ export function renderAgentMarkdown(text) {
   const restore = (s) => s.replace(/\u0000(\d+)\u0000/g, (_, i) => stash[Number(i)]);
 
   let src = escapeHtml(String(text).replace(/\u0000/g, "")).replace(/\r\n?/g, "\n");
-  src = src.replace(/```[^\n]*\n?([\s\S]*?)```/g, (_, code) =>
-    `\n\n${hold(`<pre><code>${code.replace(/\n$/, "")}</code></pre>`)}\n\n`);
+  src = src.replace(/```([^\n]*)\n?([\s\S]*?)```/g, (_, info, code) =>
+    `\n\n${hold(`<pre><code${/^[\w+#-]{1,20}$/.test(info.trim()) ? ` class="language-${info.trim()}"` : ""}>${code.replace(/\n$/, "")}</code></pre>`)}\n\n`);
 
   const inline = (s, withLinks = true) => {
     s = s.replace(/`([^`\n]+)`/g, (_, c) => hold(`<code>${c}</code>`));

@@ -18,7 +18,7 @@ type Props = {
 const DEBOUNCE_MS = 300;
 
 const control =
-  'rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent';
+  'rounded-md border border-muted bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent';
 
 /**
  * Reusable search box + select. The server matches `q` against the local vector index.

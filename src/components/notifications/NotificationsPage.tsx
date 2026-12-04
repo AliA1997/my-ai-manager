@@ -7,6 +7,7 @@ import type { DeletionRule, NotificationItem } from '../../lib/types';
 import { formatDate } from '../../lib/format';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { DataFilter, type FilterOption } from '../shared/DataFilter';
+import { EmptyStatus } from '../shared/EmptyStatus';
 import { PageHeader } from '../shared/PageHeader';
 import { Pager } from '../shared/Pager';
 import { StatusLine } from '../shared/StatusLine';
@@ -29,7 +30,7 @@ const KIND_OPTIONS: readonly FilterOption[] = Object.entries(KIND_TITLES).map(([
 }));
 
 const field =
-  'rounded-md border border-line bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent';
+  'rounded-md border border-muted bg-surface px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent';
 const smallButton =
   'rounded-md border border-line px-2 py-0.5 text-fg hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -278,13 +279,14 @@ export function NotificationsPage() {
               </button>
             </p>
           ) : null}
-          {data.items.length === 0 ? (
-            <p className="py-6 text-muted">
-              {search.q || search.filter
+          <EmptyStatus>
+            {data.items.length > 0
+              ? null
+              : search.q || search.filter
                 ? 'No notifications match.'
                 : 'No notifications yet. They appear when an error is logged, or when a data set reaches the threshold set below.'}
-            </p>
-          ) : (
+          </EmptyStatus>
+          {data.items.length === 0 ? null : (
             <ul>
               {data.items.map((item) => (
                 <NotificationRow

@@ -1,5 +1,5 @@
 import { escapeHtml } from "./markdown.js";
-import { readAsset } from "./assets.js";
+import { readAsset, routeChunks } from "./assets.js";
 
 /** The pages that are React routes (src/routes). The server answers each with the same small shell. */
 export const APP_ROUTES = ["/", "/claude", "/errors", "/notifications", "/session/$key", "/help"];
@@ -17,9 +17,11 @@ export function appBuilt() {
 /**
  * The HTML every React route is served with: an empty #root, the Tailwind stylesheet and the module bundle.
  * The page content is rendered by React in the browser, from the loaders in src/routes.
- * @param {{ baseUrl?: string, title?: string, errorLogFile?: string }} [options]
+ * `route` (one of APP_ROUTES) adds modulepreload links, so its chunks load in parallel with main.js.
+ * @param {{ baseUrl?: string, title?: string, errorLogFile?: string, route?: string, chunks?: string[] }} [options]
  */
-export function createAppHtml({ baseUrl, title = "My AI Manager", errorLogFile } = {}) {
+export function createAppHtml({ baseUrl, title = "My AI Manager", errorLogFile, route, chunks = route ? routeChunks(route) : [] } = {}) {
+  const preloads = chunks.map((f) => `<link rel="modulepreload" href="/${escapeHtml(f)}">\n`).join("");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -28,8 +30,9 @@ export function createAppHtml({ baseUrl, title = "My AI Manager", errorLogFile }
 <title>${escapeHtml(title)}</title>
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/icon.png">
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/app/app.css">
-<script type="module" src="/app/main.js"></script>
+${preloads}<script type="module" src="/app/main.js"></script>
 </head>
 <body data-base-url="${escapeHtml(baseUrl ?? "")}" data-error-log="${escapeHtml(errorLogFile ?? "")}">
 <div id="root"></div>

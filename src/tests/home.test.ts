@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { QueryClient } from '@tanstack/react-query';
-import { defaultDir, parseHomeMessage, sessionStatus, splitSessions, timeAgo } from '../lib/home';
+import { parseHomeMessage, sessionStatus, splitSessions, timeAgo } from '../lib/home';
 import type { HomeSession, Workflow } from '../lib/types';
 import { connect } from '../components/home/ConnectClaudeDialog';
 import { action, loader } from '../routes/home';
@@ -105,30 +105,40 @@ test('FE-11: the archive action posts to the session and rejects a bad key (SEC-
   }
 });
 
-test('FE-11: create-feature posts the feature, starts Claude when asked, and returns the page url', async () => {
-  const stub = stubFetch({
-    'POST /api/workflows': { key: KEY, url: `/session/${KEY}` },
-    [`POST /api/${KEY}/connect-claude`]: { ok: true },
-  });
+test('UX-2: the home loader waits only for the sessions, and a failing panel request is not unhandled', async () => {
+  const original = globalThis.fetch;
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown): void => void unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === '/api/sessions') return Response.json(home);
+    if (url.startsWith('/api/errors')) return new Promise<Response>(() => undefined); // never answers
+    if (url.startsWith('/api/projects')) return Response.json({ projects: 'not a list' });
+    throw new Error('network down');
+  }) as typeof fetch;
   try {
-    const input = { intent: 'create-feature', name: 'f', dir: '/x', requirements: 'r' } as const;
-    assert.deepEqual(await action({ ...input, startClaude: true }), { url: `/session/${KEY}` });
-    assert.deepEqual(
-      stub.calls.map((c) => c.url),
-      ['/api/workflows', `/api/${KEY}/connect-claude`],
-    );
-    stub.calls.length = 0;
-    await action({ ...input, startClaude: false });
-    assert.deepEqual(
-      stub.calls.map((c) => c.url),
-      ['/api/workflows'],
-    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    await loader(queryClient);
+    assert.ok(queryClient.getQueryData(['home']), 'the sessions are loaded');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    globalThis.fetch = original;
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test('the home loader still fails when the sessions cannot load', async () => {
+  const stub = stubFetch({});
+  try {
+    await assert.rejects(loader(new QueryClient()), /no stub for GET \/api\/sessions/);
   } finally {
     stub.restore();
   }
 });
 
-test('the home helpers: status, split, time and default folder', () => {
+test('the home helpers: status, split and time', () => {
   assert.equal(sessionStatus({ status: 'ended', ended_by: 'approved' }), 'approved');
   assert.equal(sessionStatus({ status: 'ended' }), 'ended');
   assert.equal(sessionStatus({ status: 'feedback' }), 'notes waiting');
@@ -137,8 +147,6 @@ test('the home helpers: status, split, time and default folder', () => {
   assert.equal(done[0]?.key, KEY2);
   assert.equal(timeAgo('2026-11-01T10:00:00Z', Date.parse('2026-11-01T12:00:00Z')), '2 h ago');
   assert.equal(timeAgo('nope'), '');
-  assert.equal(defaultDir(home), '/x/demo');
-  assert.equal(defaultDir({ sessions: [session({ file: '/a/b/c.md' })], workflows: [] }), '/a/b');
 });
 
 test('SEC-12: only a well-formed sessions message replaces the page data', () => {
@@ -150,7 +158,7 @@ test('SEC-12: only a well-formed sessions message replaces the page data', () =>
   assert.deepEqual(ok?.workflows, []);
 });
 
-test('the dashboard renders features, both session lists and the New feature dialog; markup stays text (SEC-4)', async () => {
+test('the dashboard renders features, both session lists and no New feature button; markup stays text (SEC-4)', async () => {
   const stub = stubFetch({ 'GET /api/sessions': home });
   try {
     const html = await renderRoute('/');
@@ -163,7 +171,7 @@ test('the dashboard renders features, both session lists and the New feature dia
     assert.match(html, /History/);
     assert.match(html, /Sessions/);
     assert.match(html, /Archive/);
-    assert.match(html, /aria-label="New feature"/);
+    assert.doesNotMatch(html, /New feature/);
     assert.match(html, /Sign out/);
     assert.ok(!html.includes('<b>other'), 'a file name is escaped, not parsed as markup');
     assert.doesNotMatch(html, /Nothing finished yet/);
@@ -177,6 +185,12 @@ test('the dashboard explains an empty state', async () => {
   try {
     const html = await renderRoute('/');
     assert.match(html, /No features yet/);
+    assert.equal(
+      html.split('see feature start &lt;name&gt; --requirements &lt;file&gt;').length - 1,
+      2,
+      'the onboarding and the empty list both give the command',
+    );
+    assert.doesNotMatch(html, /New feature/);
     assert.match(html, /Nothing finished yet/);
     assert.match(html, /Nothing open/);
   } finally {

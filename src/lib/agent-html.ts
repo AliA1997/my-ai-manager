@@ -4,7 +4,7 @@
  * (SEC-4). Any tag outside the set is dropped and its text kept; links must be http(s).
  */
 export type AgentTag = 'p' | 'strong' | 'em' | 'code' | 'pre' | 'ul' | 'ol' | 'li' | 'a' | 'br';
-export type AgentNode = string | { tag: AgentTag; href?: string; children: AgentNode[] };
+export type AgentNode = string | { tag: AgentTag; href?: string; language?: string; children: AgentNode[] };
 
 const TAGS: readonly string[] = ['p', 'strong', 'em', 'code', 'pre', 'ul', 'ol', 'li', 'a', 'br'];
 const ENTITIES: Record<string, string> = {
@@ -22,7 +22,11 @@ export const decodeEntities = (s: string): string =>
 
 const TOKEN = /<(\/?)([a-z0-9]+)([^>]*)>|([^<]+)|(<)/gi;
 
-type Open = { tag: AgentTag; href?: string; children: AgentNode[] };
+type Open = { tag: AgentTag; href?: string; language?: string; children: AgentNode[] };
+
+/** The text of some nodes, without their tags. */
+export const agentText = (nodes: readonly AgentNode[]): string =>
+  nodes.map((n) => (typeof n === 'string' ? n : n.tag === 'br' ? '\n' : agentText(n.children))).join('');
 
 export function parseAgentHtml(html: string): AgentNode[] {
   const root: AgentNode[] = [];
@@ -46,6 +50,11 @@ export function parseAgentHtml(html: string): AgentNode[] {
         const href = tag === 'a' ? /href="([^"]*)"/i.exec(attrs ?? '')?.[1] : undefined;
         const url = href === undefined ? '' : decodeEntities(href);
         if (/^https?:\/\//i.test(url)) node.href = url;
+        // The language of a code block, kept on its <pre>.
+        const language =
+          tag === 'code' ? /class="language-([\w+#-]{1,20})"/.exec(attrs ?? '')?.[1] : undefined;
+        const parent = stack[stack.length - 1];
+        if (language && parent?.tag === 'pre') parent.language = language;
         add(node);
         stack.push(node);
       }

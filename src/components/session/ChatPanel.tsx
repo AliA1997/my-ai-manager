@@ -1,10 +1,11 @@
 import { memo, useId, useState } from 'react';
+import { scrollPanelToEnd } from '../../lib/scroll';
 import { anchorLabel, type ChatEntry, type HistoryRound, type QueuedPrompt } from '../../lib/session';
 import { AgentHtml } from './AgentHtml';
 import { useSessionContext } from './useSession';
 
 /** A stable ref callback: it runs once for each new node, and the node below is new each time the chat grows. */
-const follow = (node: HTMLDivElement | null): void => node?.scrollIntoView({ block: 'end' });
+const follow = (node: HTMLDivElement | null): void => scrollPanelToEnd(node);
 
 const smallButton =
   'min-h-6 min-w-6 rounded px-2 text-fg hover:bg-page focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50';
@@ -42,7 +43,7 @@ export const ChatPanel = memo(function ChatPanel() {
       aria-labelledby="tab-chat"
       hidden={s.ui.tab !== 'chat'}
       tabIndex={0}
-      className="flex-1 overflow-auto p-3 focus-visible:outline-2 focus-visible:outline-accent"
+      className="flex-1 max-h-[60vh] overflow-auto p-3 md:max-h-none focus-visible:outline-2 focus-visible:outline-accent"
     >
       {rounds.length ? (
         <details className="mb-3">
@@ -159,7 +160,7 @@ const QueuedItem = memo(function QueuedItem({
                 setDraft(null);
               }
             }}
-            className="rounded-md border border-line bg-page px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
+            className="rounded-md border border-muted bg-page px-2 py-1 text-fg focus-visible:outline-2 focus-visible:outline-accent"
           />
           <div className="flex justify-end gap-2 text-sm">
             <button type="button" onClick={() => setDraft(null)} className={smallButton}>

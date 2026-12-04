@@ -12,7 +12,16 @@ export function createConsoleLog({ tty = false, write = (s) => process.stderr.wr
     let out = String(text);
     for (const s of hidden) out = out.split(s).join("[redacted]");
     // Sign-in links and cookies never belong in a log, whatever produced them.
-    return out.replace(/\/auth\?t=[^\s&"']+/g, "/auth?t=[redacted]").replace(/see_plan_\d+=[^\s;"']+/g, "see_plan_<port>=[redacted]");
+    out = out.replace(/\/auth\?t=[^\s&"']+/g, "/auth?t=[redacted]")
+      .replace(/see_plan_\d+=[^\s;"']+/g, "see_plan_<port>=[redacted]")
+      .replace(/see-plan=[^\s;"']+/g, "see-plan=[redacted]");
+    // Control characters could forge log lines or drive the terminal. Only a stack frame's newline stays.
+    return out.replace(/(\r?\n(?= +at ))|[\p{Cc}\p{Zl}\p{Zp}]/gu, (c, frame) => {
+      if (frame) return "\n";
+      if (c === "\n") return "\\n";
+      if (c === "\r") return "\\r";
+      return `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+    });
   };
   const stamp = () => {
     const d = now();

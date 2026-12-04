@@ -40,6 +40,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high # once, here: the other jobs run on several platforms
       - run: npm run build:app
       - run: npm run test:ux
 

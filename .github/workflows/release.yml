@@ -6,7 +6,7 @@ on:
 
 # Only tag pushes by people with write access run this; it never runs for pull requests.
 permissions:
-  contents: write
+  contents: read
 
 env:
   NODE_VERSION: 22.23.4 # the runtime embedded in every executable
@@ -35,6 +35,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -104,7 +106,7 @@ jobs:
           ' CHANGELOG.md > notes.md
           test -s notes.md || echo "See CHANGELOG.md." > notes.md
       - name: Build provenance
-        uses: actions/attest-build-provenance@v2 # TODO: pin to the commit SHA of the release you verify
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: out/see-plan-*
       - name: Create the release

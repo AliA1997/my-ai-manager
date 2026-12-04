@@ -20,6 +20,7 @@ const GUIDE: readonly { id: string; title: string }[] = [
   { id: 'severity', title: 'What each severity means' },
   { id: 'error-tabs', title: 'The Error logs tabs' },
   { id: 'notifications', title: 'Notifications and deleting data' },
+  { id: 'themes', title: 'Colour themes' },
 ];
 
 function Guide({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -55,8 +56,10 @@ export function HelpPage() {
               Open the dashboard with <code>npm start</code>, or <code>see</code> with no arguments.
             </li>
             <li>
-              <strong>From the dashboard:</strong> press <em>+ New feature</em>, describe what you want, and
-              tick <em>Start Claude</em>. The feature runs Plan → Interrogation → Implementation → Verification.
+              <strong>As a feature:</strong> write what you want in a file and run{' '}
+              <code>see feature start &lt;name&gt; --requirements &lt;file&gt;</code> in your project (add{' '}
+              <code>--with-claude</code> to start Claude too). The feature runs Plan → Interrogation →
+              Implementation → Verification and shows up on the dashboard.
             </li>
             <li>
               <strong>From Claude Code:</strong> ask Claude to run <code>see &lt;plan file&gt;</code>. The plan
@@ -154,8 +157,8 @@ export function HelpPage() {
               <Link to="/errors" className={linkClass}>
                 Error logs
               </Link>{' '}
-              for that project. <em>Session errors</em> lists errors logged from review sessions,{' '}
-              <em>Plan errors</em> those logged from planning sessions, <em>Plans</em> the project&apos;s
+              for that project. <em>Session Error Logs</em> lists errors logged from review sessions,{' '}
+              <em>Plan Error Logs</em> those logged from planning sessions, <em>Plans</em> the project&apos;s
               superpowers plans (open one as a review session), and <em>Sessions</em> the recent Claude sessions.
               Your search text stays when you switch tabs. Outside a project only <em>Sessions</em> is shown.
               Unrated errors can be rated once.
@@ -172,6 +175,14 @@ export function HelpPage() {
               <em>wait for a download</em> deletes the records only after you download them (you are asked to
               confirm first); <em>delete the oldest</em> removes that many old records with no download (1,000 at
               a time unless you change it). Deleted records cannot be brought back.
+            </p>
+          </Guide>
+
+          <Guide id="themes" title="Colour themes">
+            <p className="text-fg">
+              Choose White, Dark, Monochrome or Black Blue in the <em>Theme</em> list at the top of any page.{' '}
+              <em>Default (system)</em> follows your computer&apos;s light or dark mode. The choice is kept in
+              this browser and applies to all its tabs. HTML plans keep their own colours.
             </p>
           </Guide>
         </section>

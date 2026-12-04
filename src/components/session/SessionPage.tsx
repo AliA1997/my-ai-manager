@@ -158,13 +158,14 @@ function Review({ baseUrl }: { baseUrl: string }) {
   return (
     <SessionContext value={s}>
       <h1 className="sr-only">Review of {basename(page.file) || 'the artifact'}</h1>
-      <div className="flex flex-col h-screen bg-page">
+      {/* Below md the plan sits above the panel and the page scrolls; from md up they share one screen. */}
+      <div className="flex flex-col min-h-screen bg-page md:h-screen">
         <PageHeader title={`Review of ${basename(page.file) || 'the artifact'}`} showTitle={false} />
-        <div className="flex flex-1 min-h-0">
+        <div className="flex flex-1 flex-col md:flex-row md:min-h-0">
           <ArtifactFrame />
           <aside
             aria-label="Review panel"
-            className="flex w-96 max-w-[45vw] min-w-72 flex-col border-l border-line bg-page"
+            className="flex w-full flex-col border-t border-line bg-page md:w-96 md:max-w-[45vw] md:min-w-72 md:border-t-0 md:border-l"
           >
             <PanelHeader />
             <LostConnectionBanner />

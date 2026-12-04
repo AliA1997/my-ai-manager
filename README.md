@@ -13,6 +13,7 @@ This is a small re-implementation of the core loop of [lavish-axi](https://githu
 - [Quick start](#quick-start)
 - [Connect Claude: sign in](#connect-claude-sign-in)
 - [Leaving notes, with a mouse or the keyboard](#leaving-notes-with-a-mouse-or-the-keyboard)
+- [Colour themes](#colour-themes)
 - [Use it from an agent](#use-it-from-an-agent)
 - [Run a feature through four stages](#run-a-feature-through-four-stages)
 - [How it works](#how-it-works)
@@ -147,6 +148,10 @@ A turn re-reads the conversation, so tokens in grow as the session gets longer; 
 - **Keyboard:** press Tab to move into the page, then Tab or the arrow keys to move between elements (the focused one is outlined). Press **Enter** to comment on it; Esc closes the note box.
 - **Ctrl+I** (Cmd+I on macOS) toggles **Mode: Interact**, where clicks and keys reach the page so prototypes work. Press it again to go back to taking notes. In Interact mode, Alt-click still takes a note.
 
+## Colour themes
+
+Pick a theme in the bar at the top of any page: **Default (system)**, **White**, **Dark**, **Monochrome** or **Black Blue**. The choice is kept in this browser and applies to every open tab. With no choice, the app follows your system's light or dark mode. Code in Markdown plans follows the theme's light or dark side; HTML plans keep their own colours.
+
 ## Use it from an agent
 
 Copy `skills/my-lavish/` into your agent's skills folder (for Claude Code: `~/.claude/skills/my-lavish/`). The installers do this with `-InstallSkill` / `--install-skill`. The skill tells the agent how to poll (and re-poll every 1:50), to follow each `next_step`, when to end a session, and how the four stages work.
@@ -168,7 +173,7 @@ This writes `export-csv.requirements.md` and a placeholder `export-csv.plan.md`,
 | Implementation | `<name>.progress.html`      | Build task by task, keeping the progress page current                 | You approve                                                                    |
 | Verification   | `<name>.verification.html`  | Check each criterion with evidence; no fixes                          | You press **Accept**, or **Request changes** to send it back to Implementation |
 
-After an approval, the panel shows **Start <next stage> →**: one click opens the next page and launches a fresh Claude for it. **Skip to next stage** moves on without approval. The dashboard (`see dashboard`, or **New feature** there) shows every feature's progress.
+After an approval, the panel shows **Start <next stage> →**: one click opens the next page and launches a fresh Claude for it. **Skip to next stage** moves on without approval. The dashboard (`see dashboard`) shows every feature's progress; start a new one with `see feature start`.
 
 ## How it works
 
@@ -232,7 +237,7 @@ Every command is `see <command>`; `see-plan <command>` works the same.
 | `--json`                                                          | any                               | JSON instead of TOON text                                                                                         |
 | `--no-open`                                                       | open, dashboard, logs, error-logs | Do not launch a browser                                                                                           |
 | `--reopen`                                                        | open                              | Reopen a session the user ended                                                                                   |
-| `--with-claude`                                                   | open, feature start               | Also start Claude in a new terminal                                                                               |
+| `--with-claude`                                                   | open, feature start               | Also start Claude headless (no window opens)                                                                      |
 | `--stage <name>`                                                  | open, poll                        | Label the stage                                                                                                   |
 | `--agent`                                                         | poll                              | Poll as an agent outside Claude Code (1:50 cycles)                                                                |
 | `--claude-session <uuid>`                                         | open, poll                        | Which Claude session the panel shows; inside Claude Code, poll fills it in on its own                             |
@@ -261,7 +266,7 @@ A mistyped command or flag gets a "did you mean …?" suggestion. Every output i
 - **Stage menu** in the header labels the session. A label inferred from your words or the file name shows _(inferred) · Confirm_; inference never overrides a label you or the agent set.
 - **Claude log** tab shows that session's transcript (`~/.claude/projects/*/<session-id>.jsonl`, or `$CLAUDE_CONFIG_DIR`). A Claude agent's poll attaches its own session when none is attached yet (it never replaces one you picked); `--claude-session <uuid>` always sets it. It updates when the server's file watch sees the transcript change (no polling). Each read takes at most 256 KB and the tab keeps the last 500 entries.
 - With no session attached, or one with no transcript (such as a Connect Claude launch that never started), the tab lists the **20 most recent Claude sessions**, newest first. Each is titled by its `/rename` title or first prompt; built-in commands such as `/clear` or `/model` are skipped. Click one to show its log, or paste an id. **Change session** reopens the list.
-- **Click a log entry** to open a small note box: **Send to agent** (a `claude-log` note with your text), **Log as error** (the server stores it with the severity you pick in the box, and your text saved as the `reason`), or **Both**. _Log as error_ and _Both_ need a severity; High and Send to IT also need a note. The agent is never asked to write files. A sent entry is marked. Select text inside an entry to copy it instead.
+- **Click a log entry** to open a small note box: **Send to agent** (a `claude-log` note with your text), **Log as error** (the server stores it with the severity you pick in the box, and your text saved as the `reason`), or **Log and send to agent**. _Log as error_ and _Log and send to agent_ need a severity; High and Send to IT also need a note. The agent is never asked to write files. A sent entry is marked. Select text inside an entry to copy it instead.
 - **Claude log page** (`/claude`, opened by `see logs`): the newest Claude session's id and last-prompt date on top, its log below, and a **Recent sessions** menu for the other 19, with search and a stage filter. The log loads at least 200 entries when the session has that many (reading up to 16 MB back), then updates live. Add `?id=<uuid>` to the URL to open a given session. No agent is involved here: clicking an entry opens a confirmation dialog with a preview, a required **severity** (keys 1–4 pick one) and a reason (up to 2,000 characters; required for High and Send to IT). **Log as error** (or Ctrl/Cmd+Enter) makes the server store it (session id, line `uuid`, part, role, kind, time, text, `reason`, `severity`, `context`, `review_key`, `stage`, `reported_at`); Esc cancels. Clicking an entry that is already logged shows its saved reason and severity, read-only: the first ones are kept. Logged entries carry a severity badge.
 
 ## Several outputs in one review
@@ -295,7 +300,7 @@ Run **`see error-logs`** (or `--dir <path>`) to open the error-log view for the 
 - **In a project folder**, meaning the nearest folder above you that has `.git`, `docs/superpowers/` or `.superpowers/` (your home folder never counts), the page (`/errors?project=<key>`) has **four tabs**.
 - **Anywhere else**, the page (`/errors`) shows **only the Sessions tab**, plus links to projects you opened before.
 
-The URL keeps the open tab (`#session-errors`, `#plan-errors`, `#plans`, `#sessions`), and the arrow keys, Home and End move between tabs.
+The URL keeps the open tab (`?tab=session-errors`, `?tab=plan-errors`, `?tab=plans`, `?tab=sessions`), and the arrow keys, Home and End move between tabs.
 
 - **Session Error Logs**: errors logged from ordinary sessions, with severity, the entry (expandable to its full text), the reason, the Claude session and when it was logged. Search, a severity filter and a pager narrow the list.
 - **Plan Error Logs**: the same, for errors logged from a planning session (a Claude session attached to a review session whose stage is Plan), plus the plan file.
@@ -366,7 +371,7 @@ None are required; the defaults work out of the box. Set them only to change the
 | `MY_LAVISH_DATA_DIR`        | `data/` in the folder the server starts from | The `data/` folder (errors, notifications, sessions, plans, `config.json`); also where a pre-4.2 `error-log.json` is looked for                                                                          |
 | `MY_LAVISH_ERROR_LOG`       | `<platform data folder>/error-log.json`      | A pre-4.2 `error-log.json` to import once (wins over `MY_LAVISH_DATA_DIR` for this file)                                                                                                                 |
 | `MY_LAVISH_SERVER_WINDOW`   | `auto`                                       | `auto`, `window`, `tmux` or `hidden`: how a started server is shown                                                                                                                                      |
-| `MY_LAVISH_LAUNCHER`        | `auto`                                       | No longer used by **Connect Claude** (it runs headless). Previously chose how it started Claude: `auto` (a terminal on a desktop, tmux inside tmux, else a command to copy), `terminal`, `tmux`, `copy` (always show the command), or `off` (hide Connect Claude)   |
+| `MY_LAVISH_LAUNCHER`        | `auto`                                       | `off` hides **Connect Claude** on review pages. The other values (`auto`, `terminal`, `tmux`, `copy`) only affect what the page shows; Claude itself always runs headless   |
 | `MY_LAVISH_TERMINAL`        | unset                                        | Your own terminal for Connect Claude and the server window: a JSON array of strings with `"{cmd...}"` exactly once, such as `["wezterm","start","--","{cmd...}"]`. Never a shell string                  |
 | `MY_LAVISH_ALLOWED_HOSTS`   | unset                                        | Extra exact host names (comma-separated) for a port forwarder. The token is still required                                                                                                               |
 | `MY_LAVISH_NO_OPEN`         | unset                                        | `1` = never launch a browser (same as `--no-open`)                                                                                                                                                       |
