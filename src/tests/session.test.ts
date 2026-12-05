@@ -267,3 +267,40 @@ test('the session route refuses a malformed key', async () => {
     stub.restore();
   }
 });
+
+test('model picker: Haiku by default, Fable only with enterprise access, model sent in the body', async () => {
+  const { availableModels, pickModel, DEFAULT_MODEL } = await import('../lib/models');
+  assert.equal(DEFAULT_MODEL, 'claude-haiku-5-5');
+  assert.deepEqual(availableModels(false).map((m) => m.label), ['Haiku', 'Sonnet', 'Opus']);
+  assert.deepEqual(availableModels(true).map((m) => m.id), [
+    'claude-haiku-5-5',
+    'claude-sonnet-5-5',
+    'claude-opus-5-5',
+    'claude-fable-5-2',
+  ]);
+  assert.equal(pickModel(null, false), 'claude-haiku-5-5');
+  assert.equal(pickModel('claude-opus-5-5', false), 'claude-opus-5-5');
+  assert.equal(pickModel('claude-fable-5-2', false), 'claude-haiku-5-5');
+  assert.equal(pickModel('claude-fable-5-2', true), 'claude-fable-5-2');
+  assert.equal(pickModel('gpt', true), 'claude-haiku-5-5');
+
+  const stub = stubFetch({
+    [`POST /api/${KEY}/prompts`]: { chat: [] },
+    [`POST /api/${KEY}/decision`]: { ok: true },
+  });
+  try {
+    await action({ intent: 'send', key: KEY, prompts: [], domSnapshot: '', end: false, model: 'claude-sonnet-5-5' });
+    assert.equal((stub.calls[0]?.body as { model?: string }).model, 'claude-sonnet-5-5');
+    await action({
+      intent: 'decision',
+      key: KEY,
+      decision: 'request-changes',
+      comment: 'x',
+      force: false,
+      model: 'claude-opus-5-5',
+    });
+    assert.equal((stub.calls[1]?.body as { model?: string }).model, 'claude-opus-5-5');
+  } finally {
+    stub.restore();
+  }
+});

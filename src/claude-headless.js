@@ -9,6 +9,13 @@ import { isCmdShim } from "./claude-launcher.js";
 export const TURN_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_OUTPUT = 4 * 1024 * 1024;
 
+/** Every Claude run uses Haiku unless the request picks another model from this allowlist. */
+export const DEFAULT_MODEL = "claude-haiku-5-5";
+export const ALLOWED_MODELS = Object.freeze(["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"]);
+export const isAllowedModel = (m) => typeof m === "string" && ALLOWED_MODELS.includes(m);
+/** An allowed model id, or DEFAULT_MODEL for anything else (missing, empty, unknown). */
+export const resolveModel = (m) => (isAllowedModel(m) ? m : DEFAULT_MODEL);
+
 function headlessError(code, message) {
   const e = new Error(message);
   e.code = code;
@@ -19,23 +26,33 @@ function headlessError(code, message) {
  * The argv after `claude`. The prompt goes on stdin, never as an argument, so no shell ever reads it.
  * acceptEdits: Claude may edit files in the repo; anything else it asks for (Bash, web) is denied, never bypassed.
  */
-export function headlessArgs({ sessionId, resume }) {
-  return ["-p", "--output-format", "json", resume ? "--resume" : "--session-id", sessionId, "--permission-mode", "acceptEdits"];
+export function headlessArgs({ sessionId, resume, model = DEFAULT_MODEL }) {
+  return ["-p", "--output-format", "json", resume ? "--resume" : "--session-id", sessionId, "--permission-mode", "acceptEdits", "--model", resolveModel(model)];
 }
 
-/** Picks the cost and token numbers out of the `--output-format json` result. */
+/**
+ * Picks the token counts out of the `--output-format json` result: input, output, cache read and cache write, and
+ * the same per model from `modelUsage`. Only tokens are reported, no cost estimate.
+ */
 export function turnUsage(result) {
   const u = result?.usage ?? {};
+  const n = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const models = {};
+  for (const [model, m] of Object.entries(result?.modelUsage ?? {})) {
+    if (!m || typeof m !== "object") continue;
+    models[model] = {
+      input_tokens: n(m.inputTokens),
+      output_tokens: n(m.outputTokens),
+      cache_creation_input_tokens: n(m.cacheCreationInputTokens),
+      cache_read_input_tokens: n(m.cacheReadInputTokens),
+    };
+  }
   return {
-    input_tokens: u.input_tokens ?? 0,
-    output_tokens: u.output_tokens ?? 0,
-    cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0,
-    cache_read_input_tokens: u.cache_read_input_tokens ?? 0,
-    // What the same tokens would cost on the pay-as-you-go API. On a Claude plan (enterprise, team, Pro, Max)
-    // nothing is charged per token: the turn counts toward the plan's usage instead.
-    api_equivalent_usd: typeof result?.total_cost_usd === "number" ? result.total_cost_usd : null,
-    duration_ms: result?.duration_ms ?? null,
-    num_turns: result?.num_turns ?? null,
+    input_tokens: n(u.input_tokens),
+    output_tokens: n(u.output_tokens),
+    cache_creation_input_tokens: n(u.cache_creation_input_tokens),
+    cache_read_input_tokens: n(u.cache_read_input_tokens),
+    models,
   };
 }
 
@@ -46,13 +63,13 @@ export const NOT_SIGNED_IN = /not logged in|not signed in|\/login\b|invalid api 
  * Runs one turn. Resolves { text, session_id, usage } or rejects with CLAUDE_NOT_SIGNED_IN, CLAUDE_FAILED or
  * CLAUDE_TIMEOUT, or CLAUDE_STOPPED when `signal` aborts (sign out). Uses whatever login `claude` already has on this computer.
  */
-export function runHeadlessTurn({ claudePath, sessionId, resume = false, prompt, cwd, timeoutMs = TURN_TIMEOUT_MS, signal }, { spawnFn = spawn, platform = process.platform } = {}) {
+export function runHeadlessTurn({ claudePath, sessionId, resume = false, model = DEFAULT_MODEL, prompt, cwd, timeoutMs = TURN_TIMEOUT_MS, signal }, { spawnFn = spawn, platform = process.platform } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(headlessError("CLAUDE_STOPPED", "Claude was stopped"));
     // claude.cmd needs a shell on Windows; every argument here is a fixed flag or a UUID, so that is safe.
     // The shell joins the command line unquoted, so quote the path (e.g. C:\Program Files\...\claude.cmd).
     const useShell = platform === "win32" && isCmdShim(claudePath);
-    const child = spawnFn(useShell ? `"${claudePath}"` : claudePath, headlessArgs({ sessionId, resume }), {
+    const child = spawnFn(useShell ? `"${claudePath}"` : claudePath, headlessArgs({ sessionId, resume, model }), {
       cwd,
       env: process.env,
       stdio: ["pipe", "pipe", "pipe"],

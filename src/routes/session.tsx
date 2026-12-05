@@ -20,7 +20,7 @@ export async function loader(queryClient: QueryClient, key: string): Promise<voi
 export type Revision = { n: number; at: string };
 
 export type SessionAction =
-  | { intent: 'send'; key: string; prompts: QueuedPrompt[]; domSnapshot: string; end: boolean }
+  | { intent: 'send'; key: string; prompts: QueuedPrompt[]; domSnapshot: string; end: boolean; model?: string }
   | { intent: 'end'; key: string }
   | { intent: 'restart'; key: string; path: 'new-session' | 'reopen' }
   | { intent: 'stage'; key: string; stage: Stage | null }
@@ -30,6 +30,7 @@ export type SessionAction =
       decision: 'approve' | 'request-changes';
       comment: string;
       force: boolean;
+      model?: string;
     }
   | { intent: 'feedback'; key: string; rating: 'up' | 'down'; categories: string[]; text: string }
   | { intent: 'skip-stage'; key: string; workflowId: string }
@@ -64,6 +65,7 @@ export async function action(input: SessionAction): Promise<SessionResult> {
         prompts: input.prompts,
         dom_snapshot: input.domSnapshot,
         end: input.end,
+        ...(input.model ? { model: input.model } : {}),
       });
       if (!Array.isArray(body.chat)) throw new Error('unexpected response');
       return {
@@ -94,6 +96,7 @@ export async function action(input: SessionAction): Promise<SessionResult> {
           decision: input.decision,
           comment: input.comment,
           force: input.force,
+          ...(input.model ? { model: input.model } : {}),
         }),
       };
     case 'feedback': {

@@ -114,7 +114,7 @@ test("launchClaude: headless picks copy, tmux opens a detached window, off refus
   const custom = [];
   await launchClaude({ file: "/r/p.md", cwd: "/r", sessionId: ID, environment: desk, config: { terminal: ["wezterm", "start", "--", "{cmd...}"] } }, { platform: "linux", spawnFn: fakeSpawn(custom), findClaude: find });
   assert.equal(custom[0].command, "wezterm");
-  assert.deepEqual(custom[0].args.slice(0, 5), ["start", "--", "/usr/bin/claude", "--session-id", ID]);
+  assert.deepEqual(custom[0].args.slice(0, 7), ["start", "--", "/usr/bin/claude", "--model", "claude-haiku-5-5", "--session-id", ID]);
 });
 
 test("WSL is found from /proc/version when WSL_DISTRO_NAME was dropped (sudo, env -i)", () => {

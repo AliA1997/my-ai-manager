@@ -2,6 +2,7 @@ import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import { isTypingTarget } from '../../lib/session-ui';
 import { useDocumentEvent } from '../../lib/subscribe';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ModelPicker } from './ModelPicker';
 import { useSessionContext } from './useSession';
 
 const button =
@@ -155,6 +156,7 @@ export const Composer = memo(function Composer() {
             </span>
           ) : null}
         </span>
+        <ModelPicker />
         <button
           type="button"
           disabled={locked}

@@ -88,6 +88,8 @@ export type ClaudeInfo = {
   launch: string;
   claude_found?: boolean;
   strategy_reasons?: string[];
+  /** Enterprise access unlocks the Fable model. Missing means false. */
+  enterprise?: boolean;
 };
 
 export type ConnectionState =

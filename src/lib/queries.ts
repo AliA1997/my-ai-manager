@@ -211,11 +211,13 @@ export const helpQuery = () =>
   });
 
 export type TokenCounts = { input_tokens: number; output_tokens: number; cache_creation_input_tokens: number; cache_read_input_tokens: number };
-export type TurnUsage = TokenCounts & { api_equivalent_usd: number | null; duration_ms: number | null; num_turns: number | null };
+/** Token counts per model id, e.g. { "claude-opus-4-1": {...} }. */
+export type ModelTokens = Record<string, TokenCounts>;
+export type TurnUsage = TokenCounts & { models?: ModelTokens };
 export type SessionUsage = {
   claude_session_id: string | null;
-  headless: { total: TokenCounts & { turns: number; api_equivalent_usd: number }; last: TurnUsage | null } | null;
-  transcript: (TokenCounts & { turns: number }) | null;
+  headless: { total: TokenCounts & { turns: number; models?: ModelTokens }; last: TurnUsage | null } | null;
+  transcript: (TokenCounts & { turns: number; models?: ModelTokens }) | null;
   billing: string;
 };
 

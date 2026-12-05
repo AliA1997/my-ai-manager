@@ -16,7 +16,7 @@ import {
 } from "../src/claude-launcher.js";
 
 const ID = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
-const SCRIPT = `& $env:SEE_PLAN_CLAUDE --session-id ${ID} $env:SEE_PLAN_PROMPT`;
+const SCRIPT = `& $env:SEE_PLAN_CLAUDE --model claude-haiku-5-5 --session-id ${ID} $env:SEE_PLAN_PROMPT`;
 const decode = (b64) => Buffer.from(b64, "base64").toString("utf16le");
 /** The script that runs in the new console: the launcher's Start-Process carries it as a second -EncodedCommand. */
 const inner = (args) => decode(/-EncodedCommand ([A-Za-z0-9+/=]+)/.exec(decode(args.at(-1)))[1]);
@@ -114,17 +114,17 @@ test("Linux picks the first terminal, or falls back to a copy command", async ()
   const r = await launchClaude({ file: HOSTILE, cwd: "/r", sessionId: ID }, { platform: "linux", spawnFn, findClaude: find, which });
   assert.equal(r.mode, "terminal");
   assert.equal(calls[0].command, "/usr/bin/gnome-terminal");
-  assert.deepEqual(calls[0].args.slice(0, 4), ["--", "/usr/bin/claude", "--session-id", ID]);
-  assert.ok(calls[0].args[4].includes(HOSTILE), "the path is one argv item");
+  assert.deepEqual(calls[0].args.slice(0, 6), ["--", "/usr/bin/claude", "--model", "claude-haiku-5-5", "--session-id", ID]);
+  assert.ok(calls[0].args[6].includes(HOSTILE), "the path is one argv item");
   const none = await launchClaude({ file: "/r/p.md", cwd: "/r", sessionId: ID }, { platform: "linux", spawnFn, findClaude: find, which: async () => null });
   assert.equal(none.mode, "copy");
-  assert.match(none.command, /^cd '\/r' && '\/usr\/bin\/claude' --session-id /);
+  assert.match(none.command, /^cd '\/r' && '\/usr\/bin\/claude' --model claude-haiku-5-5 --session-id /);
   assert.equal(calls.length, 1, "copy mode spawns nothing");
 });
 
 test("resume uses --resume with the validated id", async () => {
   const l = buildClaudeLaunch({ file: "f", sessionId: ID, claudePath: "c", env: {}, resume: true });
-  assert.equal(inner(l.args), `& $env:SEE_PLAN_CLAUDE --resume ${ID} $env:SEE_PLAN_PROMPT`);
+  assert.equal(inner(l.args), `& $env:SEE_PLAN_CLAUDE --model claude-haiku-5-5 --resume ${ID} $env:SEE_PLAN_PROMPT`);
   assert.throws(() => buildClaudeLaunch({ file: "f", sessionId: "--x", claudePath: "c", resume: true }), { code: "VALIDATION_ERROR" });
 });
 
