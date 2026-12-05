@@ -42,8 +42,9 @@ export type TurnTotals = {
   output_tokens: number;
   cache_creation_input_tokens: number;
   cache_read_input_tokens: number;
-  api_equivalent_usd: number | null;
   turns?: number;
+  /** The same counts per model id. */
+  models?: Record<string, { input_tokens: number; output_tokens: number; cache_creation_input_tokens: number; cache_read_input_tokens: number }>;
 };
 
 export type LiveConnection = {

@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { ApiError } from '../../lib/api';
 import { claudeStatusQuery, sessionPageQuery } from '../../lib/queries';
+import { loadModel, pickModel, saveModel, type ModelId } from '../../lib/models';
 import {
   connectionButtons,
   connectionState,
@@ -77,6 +78,10 @@ export type SessionController = {
   presence: Presence;
   claudeSessionId: string;
   claudeInfo: ClaudeInfo | null;
+  /** The model change requests run on, and whether Fable may be picked. */
+  model: ModelId;
+  setModel: (id: ModelId) => void;
+  enterprise: boolean;
   connection: {
     state: ConnectionState;
     text: string;
@@ -186,6 +191,13 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
   });
   const live = useSyncExternalStore(store.subscribe, store.get, () => store.get());
   const { data: claudeInfo = null } = useQuery(claudeStatusQuery(key));
+  const enterprise = claudeInfo?.enterprise === true;
+  const [chosenModel, setChosenModel] = useState<string | null>(loadModel);
+  const model = pickModel(chosenModel, enterprise);
+  const setModel = (id: ModelId): void => {
+    setChosenModel(id);
+    saveModel(id);
+  };
 
   const ended = page.status === 'ended' || live.ended !== null;
   const endedBy = live.ended ? live.ended.by : page.ended_by;
@@ -329,7 +341,7 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
       const snapshot = await requestSnapshot(frameRef.current);
       if (snapshot) memory.current.snapshots[currentOutput] = snapshot;
       const domSnapshot = snapshotFor(outputs.length, batch, memory.current.snapshots, snapshot);
-      const res = await run({ intent: 'send', key, prompts: batch, domSnapshot, end });
+      const res = await run({ intent: 'send', key, prompts: batch, domSnapshot, end, model });
       const accepted = res.chat ?? [];
       store.push({ type: 'chat', chat: accepted });
       setQueue((q) => pruneQueue(q, accepted));
@@ -346,7 +358,7 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
   /** A note about one Claude log entry goes straight to the agent. True when it was accepted. */
   const sendEntry = async (prompt: QueuedPrompt): Promise<boolean> => {
     try {
-      const res = await run({ intent: 'send', key, prompts: [prompt], domSnapshot: '', end: false });
+      const res = await run({ intent: 'send', key, prompts: [prompt], domSnapshot: '', end: false, model });
       store.push({ type: 'chat', chat: res.chat ?? [] });
       hint(sentHint(res.delivered));
       return true;
@@ -482,6 +494,9 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
     presence: live.presence,
     claudeSessionId,
     claudeInfo,
+    model,
+    setModel,
+    enterprise,
     connection: {
       state,
       text: connectionText(state, live.presence, ui.launch, claudeInfo, now),

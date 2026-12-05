@@ -921,7 +921,7 @@ test("claude-status reports how Connect Claude would launch", async (t) => {
   const status = { platform: "linux", launch: "copy", claude_found: true, claude_path: "/usr/bin/claude", strategy: "copy", strategy_reasons: ["neither DISPLAY nor WAYLAND_DISPLAY is set"] };
   const seen = [];
   const { baseUrl, key, file, postJson } = await setup(t, { claudeStatus: async (o) => { calls++; seen.push(o); return status; }, launcherConfig: { launcher: "auto" } });
-  assert.deepEqual(await (await fetch(`${baseUrl}/api/claude-status`)).json(), status);
+  assert.deepEqual(await (await fetch(`${baseUrl}/api/claude-status`)).json(), { ...status, enterprise: false });
   // H2: the session's newest caller decides the strategy: here, a CLI that ran over SSH.
   const sshEnv = JSON.stringify({ gui: false, remote: true, container: false, wsl: false, tmux: false, ci: false, platform: "linux", reasons: ["SSH_CONNECTION or SSH_TTY is set (an SSH session)"], tmux_socket: null });
   await postJson("/api/sessions", { file }, { "x-see-plan-env": sshEnv });
@@ -952,7 +952,7 @@ function headlessOpts({ fail = null } = {}) {
       calls.push(args);
       if (fail) throw Object.assign(new Error(fail), { code: "CLAUDE_FAILED" });
       if (calls.length === 2 && opts.holdSecond) await new Promise((r) => (release = r));
-      return { text: `reply ${calls.length}`, usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 100, api_equivalent_usd: 0.01, duration_ms: 1, num_turns: 1 } };
+      return { text: `reply ${calls.length}`, usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 100, models: { "claude-sonnet-4-5": { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 100 } } } };
     },
   };
   return { opts, calls, release: () => release?.() };
@@ -991,7 +991,8 @@ test("connect-claude starts a headless session; feedback runs the next turn with
   assert.match(h.calls[1].prompt, /make the title bigger/);
   const usage = await waitFor((m) => m.type === "usage" && m.total.turns === 2);
   assert.deepEqual([usage.total.input_tokens, usage.total.output_tokens, usage.total.cache_read_input_tokens], [20, 10, 200]);
-  assert.ok(Math.abs(usage.total.api_equivalent_usd - 0.02) < 1e-9);
+  assert.equal("api_equivalent_usd" in usage.total, false);
+  assert.deepEqual(usage.total.models["claude-sonnet-4-5"], { input_tokens: 20, output_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 200 });
   const chat = await waitFor((m) => m.type === "chat" && m.chat.some((c) => c.role === "agent" && String(c.html).includes("reply 2")));
   assert.ok(chat);
   const summary = await (await fetch(`${baseUrl}/api/${key}/usage`)).json();

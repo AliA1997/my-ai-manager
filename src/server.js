@@ -37,8 +37,8 @@ import { getProject, isProjectKey, listProjects, registerProject } from "./proje
 import { CONTENT_TYPES, gzipAsset, PUBLIC_ASSETS, readAsset } from "./assets.js";
 import { createClaudeSessionLister, findLastPromptAt, findTranscript, readTranscript } from "./claude-log.js";
 import { buildPrompt, claudeStatus as realClaudeStatus, findClaude, findRepoRoot, isClaudeSessionId, launchClaude as realLaunchClaude, launchLabel } from "./claude-launcher.js";
-import { buildHeadlessPrompt, feedbackMessage, runHeadlessTurn } from "./claude-headless.js";
-import { ClaudeWatcher } from "./claude-watch.js";
+import { ALLOWED_MODELS, buildHeadlessPrompt, feedbackMessage, isAllowedModel, resolveModel, runHeadlessTurn } from "./claude-headless.js";
+import { ClaudeWatcher, addTokens, emptyUsage } from "./claude-watch.js";
 import { escapeHtml } from "./markdown.js";
 import { COOKIE_MAX_AGE_S, bearerOf, capFor, COOKIE_NAME, legacyCookieNameFor, cookieValueFor, createNonceStore, createToken, parseCookies, safeEqual, safeNext } from "./auth.js";
 import { scheduleIdleWarnings } from "./console-log.js";
@@ -277,14 +277,34 @@ export function createServer({
     watcher.start();
   }
 
-  /** Totals for the panel: each headless turn's tokens and API-equivalent cost. */
+  /** Totals for the panel: each headless turn's tokens (input, output, cache read/write), overall and per model. */
   function usageSummary(h) {
-    const total = { turns: h.usage.length, input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, api_equivalent_usd: 0 };
+    const total = { ...emptyUsage(), turns: h.usage.length };
     for (const u of h.usage) {
-      for (const k of ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]) total[k] += u[k];
-      total.api_equivalent_usd += u.api_equivalent_usd ?? 0;
+      addTokens(total, u);
+      for (const [model, m] of Object.entries(u.models ?? {})) {
+        total.models[model] ??= { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+        addTokens(total.models[model], m);
+      }
     }
     return { total, last: h.usage.at(-1) ?? null };
+  }
+
+  /** Reads the optional `model` from a request body: the allowlisted id, Haiku when absent, or null after a 400. */
+  function requestModel(req, res) {
+    const m = req.body?.model;
+    if (m === undefined || m === null || m === "") return resolveModel(undefined);
+    if (!isAllowedModel(m)) {
+      res.status(400).json(errorBody("VALIDATION_ERROR", `model must be one of ${ALLOWED_MODELS.join(", ")}`));
+      return null;
+    }
+    return m;
+  }
+
+  /** A connected headless session's next turns use the model the latest request picked. */
+  function setHeadlessModel(key, req, model) {
+    const h = headless.get(key);
+    if (h && req.body?.model !== undefined) h.model = model;
   }
 
   /**
@@ -313,7 +333,7 @@ export function createServer({
         broadcastPresence(key, { force: true });
         let turn;
         try {
-          turn = await runTurn({ claudePath: h.claudePath, sessionId: h.sessionId, resume: h.started, prompt: message, cwd: h.cwd, signal });
+          turn = await runTurn({ claudePath: h.claudePath, sessionId: h.sessionId, resume: h.started, model: h.model, prompt: message, cwd: h.cwd, signal });
         } catch (e) {
           if (taken) await store.queuePrompts(key, { prompts: taken.prompts, dom_snapshot: taken.dom_snapshot }, { restore: true }).catch(() => {});
           if (signal.aborted) break;
@@ -1259,6 +1279,9 @@ export function createServer({
       if (!valid) {
         return res.status(400).json(errorBody("VALIDATION_ERROR", "prompts must be an array of { prompt_id, prompt }"));
       }
+      const model = requestModel(req, res);
+      if (!model) return;
+      setHeadlessModel(key, req, model);
       // M6: the page names the output; the server fills in what the agent sees, and drops an unknown id.
       const owner = await store.getSession(key);
       const tagged = prompts.map((p) => {
@@ -1331,6 +1354,14 @@ export function createServer({
         await store.endSession(key, endedBy);
       } catch (e) {
         return sendStoreError(res, e);
+      }
+      // Ending only ends: stop a headless Claude turn that is running (it would keep editing the plan) and
+      // drop the headless link so queued notes do not start another turn.
+      const h = headless.get(key);
+      if (h) {
+        headless.delete(key);
+        pendingLaunch.delete(key);
+        h.abort?.abort();
       }
       agents.delete(key);
       lastPresence.delete(key);
@@ -1500,6 +1531,9 @@ export function createServer({
       if (decision === "request-changes" && !comment.trim()) {
         return res.status(400).json(errorBody("VALIDATION_ERROR", "Say what should change"));
       }
+      const model = requestModel(req, res);
+      if (!model) return;
+      setHeadlessModel(key, req, model);
       const before = await store.getSession(key);
       if (!before) return res.status(404).json(errorBody("MISSING", `no session ${key}`));
       const stageName = STAGE_TITLES[before.stage] ?? "plan";
@@ -1781,7 +1815,7 @@ export function createServer({
         claude_session_id: id ?? null,
         headless: h ? usageSummary(h) : null,
         transcript: file && watcher ? await watcher.usage(id, file) : null,
-        billing: "Turns run with the local `claude` login. On a Claude plan (enterprise, team, Pro, Max) they count toward the plan's usage limits; nothing is charged per token. api_equivalent_usd is what the same tokens would cost on the pay-as-you-go API.",
+        billing: "Turns run with the local `claude` login. On a Claude plan (enterprise, team, Pro, Max) they count toward the plan's usage limits; nothing is charged per token. Only token counts are reported (input, output, cache read/write), per model.",
       });
     } catch (e) {
       next(e);
@@ -1795,7 +1829,9 @@ export function createServer({
         return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
       }
       const key = typeof req.query.key === "string" && SESSION_KEY.test(req.query.key) ? req.query.key : null;
-      res.json(await claudeStatus({ environment: key ? environmentFor(key) : detectEnvironment(), settings: launcherConfig }));
+      const status = await claudeStatus({ environment: key ? environmentFor(key) : detectEnvironment(), settings: launcherConfig });
+      // Enterprise access unlocks the Fable model in the page's model picker; off unless MY_LAVISH_ENTERPRISE=1.
+      res.json({ ...status, enterprise: process.env.MY_LAVISH_ENTERPRISE === "1" });
     } catch (e) {
       next(e);
     }
@@ -1836,6 +1872,8 @@ export function createServer({
       if (launchedAt !== undefined && Date.now() - launchedAt < connectCooldownMs) {
         return res.status(409).json(errorBody("CONNECT_PENDING", "A Claude window was just started; wait for it to begin polling"));
       }
+      const model = requestModel(req, res);
+      if (!model) return;
       const resume = req.body?.resume === true;
       let sessionId = crypto.randomUUID();
       if (resume) {
@@ -1861,9 +1899,9 @@ export function createServer({
       });
       if (!resume) await linkClaudeSession(key, sessionId);
       if (wf && session.stage) await updateStage(store, wf.id, session.stage, { claude_session_id: sessionId });
-      headless.set(key, { sessionId, claudePath, cwd: await findRepoRoot(session.dir), started: resume, running: false, usage: [] });
+      headless.set(key, { sessionId, claudePath, cwd: await findRepoRoot(session.dir), started: resume, running: false, usage: [], model });
       log(`Connect Claude (headless): ${titleOf(session)}`);
-      res.json({ ok: true, claude_session_id: sessionId, mode: "headless" });
+      res.json({ ok: true, claude_session_id: sessionId, mode: "headless", model });
       runTurns(key, resume ? null : prompt);
     } catch (e) {
       next(e);

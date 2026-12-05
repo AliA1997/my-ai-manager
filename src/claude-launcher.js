@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { resolveModel } from "./claude-headless.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -16,11 +17,11 @@ export const OSASCRIPT_PATH = "/usr/bin/osascript";
 export const LINUX_TERMINALS = ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"];
 
 // Constant apart from the validated UUID: the Claude path and the prompt travel in env vars.
-const SCRIPT = (flag, sessionId) => `& $env:SEE_PLAN_CLAUDE ${flag} ${sessionId} $env:SEE_PLAN_PROMPT`;
+const SCRIPT = (flag, sessionId, model) => `& $env:SEE_PLAN_CLAUDE --model ${model} ${flag} ${sessionId} $env:SEE_PLAN_PROMPT`;
 // AppleScript reads every value from the environment and shell-quotes it: no path or prompt is spliced into code.
-const OSA_LINES = (flag, sessionId) => [
+const OSA_LINES = (flag, sessionId, model) => [
   'set c to "cd " & quoted form of (system attribute "SEE_PLAN_CWD") & " && " & quoted form of (system attribute "SEE_PLAN_CLAUDE") & ' +
-    `" ${flag} ${sessionId} " & quoted form of (system attribute "SEE_PLAN_PROMPT")`,
+    `" --model ${model} ${flag} ${sessionId} " & quoted form of (system attribute "SEE_PLAN_PROMPT")`,
   'tell application "Terminal" to do script c',
   'tell application "Terminal" to activate',
 ];
@@ -91,21 +92,22 @@ function shQuote(s) {
 }
 
 /** The command a person can paste when no terminal can be opened for them (display only, never executed by us). */
-export function copyCommand({ platform, cwd, claudePath, flag, sessionId, prompt }) {
+export function copyCommand({ platform, cwd, claudePath, flag, sessionId, prompt, model }) {
   if (platform === "win32") {
     const ps = (s) => `'${String(s).replace(/'/g, "''")}'`;
-    return `Set-Location ${ps(cwd)}; & ${ps(claudePath || "claude")} ${flag} ${sessionId} ${ps(prompt)}`;
+    return `Set-Location ${ps(cwd)}; & ${ps(claudePath || "claude")} --model ${resolveModel(model)} ${flag} ${sessionId} ${ps(prompt)}`;
   }
-  return `cd ${shQuote(cwd)} && ${shQuote(claudePath || "claude")} ${flag} ${sessionId} ${shQuote(prompt)}`;
+  return `cd ${shQuote(cwd)} && ${shQuote(claudePath || "claude")} --model ${resolveModel(model)} ${flag} ${sessionId} ${shQuote(prompt)}`;
 }
 
 /**
  * Builds the process to spawn for one platform. `resume` reuses an existing Claude session id.
  * Returns { command, args, env } or, on Linux without a known terminal, { copy: true }.
  */
-export function buildClaudeLaunch({ file, sessionId, claudePath, env = process.env, platform = "win32", resume = false, cwd = ".", terminal, prompt }) {
+export function buildClaudeLaunch({ file, sessionId, claudePath, env = process.env, platform = "win32", resume = false, cwd = ".", terminal, prompt, model: requested }) {
   if (!isClaudeSessionId(sessionId)) throw launchError("VALIDATION_ERROR", "Invalid Claude session id");
   const flag = resume ? "--resume" : "--session-id";
+  const model = resolveModel(requested);
   const text = prompt ?? buildPrompt({ file });
   if (platform === "win32") {
     if (isCmdShim(claudePath) && CMD_SPECIAL.test(text)) {
@@ -113,19 +115,19 @@ export function buildClaudeLaunch({ file, sessionId, claudePath, env = process.e
     }
     return {
       command: POWERSHELL_PATH,
-      args: windowsConsoleArgs(SCRIPT(flag, sessionId), { noExit: true }),
+      args: windowsConsoleArgs(SCRIPT(flag, sessionId, model), { noExit: true }),
       env: { ...env, SEE_PLAN_CLAUDE: claudePath, SEE_PLAN_PROMPT: text },
     };
   }
   if (platform === "darwin") {
     return {
       command: OSASCRIPT_PATH,
-      args: OSA_LINES(flag, sessionId).flatMap((l) => ["-e", l]),
+      args: OSA_LINES(flag, sessionId, model).flatMap((l) => ["-e", l]),
       env: { ...env, SEE_PLAN_CLAUDE: claudePath, SEE_PLAN_PROMPT: text, SEE_PLAN_CWD: cwd },
     };
   }
   if (!terminal) return { copy: true };
-  const run = [claudePath, flag, sessionId, text];
+  const run = [claudePath, "--model", model, flag, sessionId, text];
   const name = path.basename(terminal);
   return { command: terminal, args: name === "gnome-terminal" ? ["--", ...run] : ["-e", ...run], env: { ...env } };
 }
@@ -305,7 +307,7 @@ export async function findRepoRoot(dir) {
  * and "copy" carries a command for the user to paste.
  */
 export async function launchClaude(
-  { file, cwd, sessionId, resume = false, prompt, feature, environment = null, config = {} },
+  { file, cwd, sessionId, resume = false, prompt, feature, environment = null, config = {}, model: requested },
   { spawnFn = spawn, platform = process.platform, findClaude: find = findClaude, which, tmpDir } = {},
 ) {
   if (!["win32", "darwin", "linux"].includes(platform)) {
@@ -316,6 +318,7 @@ export async function launchClaude(
   const claudePath = await find({ platform });
   if (!claudePath) throw launchError("CLAUDE_NOT_FOUND", "Could not find `claude` on PATH. Install Claude Code first.");
   const flag = resume ? "--resume" : "--session-id";
+  const model = resolveModel(requested);
   if (!isClaudeSessionId(sessionId)) throw launchError("VALIDATION_ERROR", "Invalid Claude session id");
   let text = prompt ?? buildPrompt({ file });
   // Never hand claude.cmd the prompt as an argument: cmd.exe would run & | % in a file name as syntax.
@@ -324,11 +327,11 @@ export async function launchClaude(
   }
   const copy = (why) => ({
     mode: "copy", strategy: "copy", strategy_reasons: why ? [...reasons, why] : reasons,
-    command: copyCommand({ platform, cwd, claudePath, flag, sessionId, prompt: text }),
+    command: copyCommand({ platform, cwd, claudePath, flag, sessionId, prompt: text, model }),
   });
   if (strategy === "copy") return copy();
   if (strategy === "tmux") {
-    const t = buildTmuxLaunch({ argv: [claudePath, flag, sessionId, text], name: feature || launchLabel({ file }).split(" · ")[1], cwd, socket: environment?.tmux_socket ?? null, inTmux: Boolean(environment?.tmux) });
+    const t = buildTmuxLaunch({ argv: [claudePath, "--model", model, flag, sessionId, text], name: feature || launchLabel({ file }).split(" · ")[1], cwd, socket: environment?.tmux_socket ?? null, inTmux: Boolean(environment?.tmux) });
     const ok = await spawnChecked(spawnFn, t.command, t.args, { cwd, env: process.env, detached: true, stdio: "ignore" });
     if (!ok.spawned) return copy(`tmux could not start: ${ok.reason}`);
     return { mode: "tmux", strategy: "tmux", strategy_reasons: reasons, tmux_window: t.window };
@@ -336,14 +339,14 @@ export async function launchClaude(
   // terminal
   let built;
   if (platform === "linux" && config.terminal) {
-    built = { command: config.terminal[0], args: expandTerminal(config.terminal, [claudePath, flag, sessionId, text]).slice(1), env: process.env };
+    built = { command: config.terminal[0], args: expandTerminal(config.terminal, [claudePath, "--model", model, flag, sessionId, text]).slice(1), env: process.env };
   } else {
     const terminal = platform === "linux" ? (process.env.TERMINAL && !/[\s;&|]/.test(process.env.TERMINAL) ? await (which ?? whichOf)(process.env.TERMINAL) : null) ?? await findTerminal(which ? { which } : {}) : undefined;
     const wt = platform === "linux" && !terminal && environment?.wsl ? await (which ?? whichOf)("wt.exe") : null;
     if (wt) {
-      built = { ...buildWslTerminalLaunch({ wt, distro: process.env.WSL_DISTRO_NAME, cwd, argv: [claudePath, flag, sessionId, text] }), env: process.env };
+      built = { ...buildWslTerminalLaunch({ wt, distro: process.env.WSL_DISTRO_NAME, cwd, argv: [claudePath, "--model", model, flag, sessionId, text] }), env: process.env };
     } else {
-      built = buildClaudeLaunch({ file, sessionId, claudePath, env: process.env, platform, resume, cwd, terminal, prompt: text });
+      built = buildClaudeLaunch({ file, sessionId, claudePath, env: process.env, platform, resume, cwd, terminal, prompt: text, model });
       if (built.copy) return copy(environment?.wsl ? "no terminal was found in WSL (Windows Terminal, wt.exe, is not reachable)" : "no terminal program was found");
     }
   }

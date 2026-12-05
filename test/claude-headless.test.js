@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { NOT_SIGNED_IN, feedbackMessage, headlessArgs, runHeadlessTurn } from "../src/claude-headless.js";
+import { ALLOWED_MODELS, DEFAULT_MODEL, NOT_SIGNED_IN, feedbackMessage, headlessArgs, resolveModel, runHeadlessTurn } from "../src/claude-headless.js";
 import { createServer } from "./helpers/authed-server.js";
 import { SessionStore } from "../src/session-store.js";
 import { ClaudeWatcher, addUsage, emptyUsage } from "../src/claude-watch.js";
@@ -22,14 +22,16 @@ function fakeChild(stdout, code = 0) {
 
 test("a turn uses the local login: env passed through, no token injected, prompt on stdin", async () => {
   let seen;
-  const spawnFn = (cmd, args, opts) => { seen = { cmd, args, opts, child: fakeChild(JSON.stringify({ type: "result", result: "done", session_id: ID, total_cost_usd: 0.05, usage: { input_tokens: 3, output_tokens: 7, cache_read_input_tokens: 90 } })) }; return seen.child; };
+  const spawnFn = (cmd, args, opts) => { seen = { cmd, args, opts, child: fakeChild(JSON.stringify({ type: "result", result: "done", session_id: ID, total_cost_usd: 0.05, usage: { input_tokens: 3, output_tokens: 7, cache_read_input_tokens: 90 }, modelUsage: { "claude-opus-4-1": { inputTokens: 3, outputTokens: 7, cacheReadInputTokens: 90, cacheCreationInputTokens: 0, costUSD: 0.05 } } })) }; return seen.child; };
   const out = await runHeadlessTurn({ claudePath: "claude", sessionId: ID, prompt: "do it & more" }, { spawnFn, platform: "linux" });
   assert.deepEqual(seen.args, headlessArgs({ sessionId: ID, resume: false }));
   assert.ok(!seen.args.join(" ").includes("do it"));
   assert.equal(seen.opts.env, process.env, "the environment is passed through unchanged");
   assert.equal(seen.child.prompt, "do it & more");
   assert.equal(out.text, "done");
-  assert.deepEqual([out.usage.input_tokens, out.usage.output_tokens, out.usage.cache_read_input_tokens, out.usage.api_equivalent_usd], [3, 7, 90, 0.05]);
+  assert.deepEqual([out.usage.input_tokens, out.usage.output_tokens, out.usage.cache_read_input_tokens], [3, 7, 90]);
+  assert.equal("api_equivalent_usd" in out.usage, false, "no cost estimate, tokens only");
+  assert.deepEqual(out.usage.models, { "claude-opus-4-1": { input_tokens: 3, output_tokens: 7, cache_creation_input_tokens: 0, cache_read_input_tokens: 90 } });
 });
 
 test("a signed-out claude says to sign in with the company account", async () => {
@@ -48,6 +50,47 @@ test("resume uses --resume; acceptEdits, never a bypass flag", () => {
   assert.ok(!args.some((a) => /skip-permissions|bypass/i.test(a)));
 });
 
+test("every run passes --model, Haiku by default; unknown models fall back to Haiku", () => {
+  assert.equal(DEFAULT_MODEL, "claude-haiku-5-5");
+  const at = (args) => args[args.indexOf("--model") + 1];
+  assert.equal(at(headlessArgs({ sessionId: ID, resume: false })), "claude-haiku-5-5");
+  assert.equal(at(headlessArgs({ sessionId: ID, resume: true, model: "claude-opus-5-5" })), "claude-opus-5-5");
+  assert.equal(at(headlessArgs({ sessionId: ID, model: "gpt-4; rm -rf /" })), "claude-haiku-5-5");
+  assert.deepEqual(ALLOWED_MODELS, ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"]);
+  assert.equal(resolveModel(undefined), DEFAULT_MODEL);
+  assert.equal(resolveModel("claude-fable-5-2"), "claude-fable-5-2");
+});
+
+test("connect-claude takes an optional model: allowlisted, Haiku when missing, 400 when unknown", async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mla-model-"));
+  const file = path.join(tmp, "a.html");
+  fs.writeFileSync(file, "<html><body>hi</body></html>");
+  const models = [];
+  const srv = createServer({
+    store: new SessionStore(path.join(tmp, "state")), stateDir: path.join(tmp, "state"), port: 0, version: "t", presenceGraceMs: 0,
+    claudeDir: path.join(tmp, "claude"), errorLogFile: path.join(tmp, "e.json"),
+    findClaudePath: async () => "claude",
+    runTurn: async ({ model }) => { models.push(model); return { text: "hi", usage: emptyUsage() }; },
+  });
+  const { baseUrl } = await srv.listen();
+  t.after(async () => {
+    await srv.close();
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const post = (p, body = {}) => fetch(baseUrl + p, { method: "POST", headers: { "content-type": "application/json", origin: baseUrl }, body: JSON.stringify(body) });
+  const a = (await (await post("/api/sessions", { file })).json()).key;
+  assert.equal((await post(`/api/${a}/connect-claude`, { model: "not-a-model" })).status, 400);
+  const ok = await (await post(`/api/${a}/connect-claude`, {})).json();
+  assert.equal(ok.model, "claude-haiku-5-5");
+  const file2 = path.join(tmp, "b.html");
+  fs.writeFileSync(file2, "<html><body>b</body></html>");
+  const b = (await (await post("/api/sessions", { file: file2 })).json()).key;
+  assert.equal((await (await post(`/api/${b}/connect-claude`, { model: "claude-sonnet-5-5" })).json()).model, "claude-sonnet-5-5");
+  const deadline = Date.now() + 5000;
+  while (models.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(models.sort(), ["claude-haiku-5-5", "claude-sonnet-5-5"]);
+});
+
 test("feedback becomes one numbered message", () => {
   assert.equal(feedbackMessage({ prompts: [{ prompt: "a" }, { prompt: "b" }] }), "Feedback from the review page:\n1. a\n2. b");
 });
@@ -55,7 +98,7 @@ test("feedback becomes one numbered message", () => {
 test("usage counts each reply once, by message id", () => {
   const line = (id, u) => JSON.stringify({ type: "assistant", message: { id, usage: u } });
   const u = addUsage(emptyUsage(), [line("m1", { input_tokens: 5, output_tokens: 1 }), line("m1", { input_tokens: 5, output_tokens: 1 }), line("m2", { input_tokens: 2, output_tokens: 3, cache_read_input_tokens: 10 }), "{bad"], new Set());
-  assert.deepEqual(u, { input_tokens: 7, output_tokens: 4, cache_creation_input_tokens: 0, cache_read_input_tokens: 10, turns: 2 });
+  assert.deepEqual(u, { input_tokens: 7, output_tokens: 4, cache_creation_input_tokens: 0, cache_read_input_tokens: 10, turns: 2, models: {} });
 });
 
 test("the watcher hears a transcript change without polling", async (t) => {
@@ -151,6 +194,37 @@ test("sign out stops the running turn, and Claude can be connected again", async
   assert.equal(signals.length, 2);
 });
 
+test("End session only ends: the running turn stops and queued notes start no new turn", async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mla-end-"));
+  const file = path.join(tmp, "a.html");
+  fs.writeFileSync(file, "<html><body>hi</body></html>");
+  const signals = [];
+  const srv = createServer({
+    store: new SessionStore(path.join(tmp, "state")), stateDir: path.join(tmp, "state"), port: 0, version: "t", presenceGraceMs: 0,
+    claudeDir: path.join(tmp, "claude"), errorLogFile: path.join(tmp, "e.json"),
+    findClaudePath: async () => "claude",
+    runTurn: ({ signal }) => new Promise((resolve, reject) => {
+      signals.push(signal);
+      signal.addEventListener("abort", () => reject(new Error("stopped")));
+    }),
+  });
+  const { baseUrl } = await srv.listen();
+  t.after(async () => {
+    await srv.close();
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const post = (p, body = {}) => fetch(baseUrl + p, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", origin: baseUrl }, body: JSON.stringify(body) });
+  const { key } = await (await post("/api/sessions", { file })).json();
+  assert.equal((await post(`/api/${key}/connect-claude`)).status, 200);
+  assert.equal(signals.length, 1);
+  assert.equal((await post(`/api/${key}/end`)).status, 200);
+  assert.equal(signals[0].aborted, true, "the plan update in progress is stopped");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(signals.length, 1, "no further Claude turn is started");
+  const s = (await (await fetch(`${baseUrl}/api/sessions`)).json()).sessions.find((x) => x.key === key);
+  assert.deepEqual([s.status, s.agent], ["ended", null]);
+});
+
 test("an aborted turn ends the process: the whole tree on Windows", async () => {
   for (const platform of ["win32", "linux"]) {
     const started = [];
@@ -173,4 +247,16 @@ test("an aborted turn ends the process: the whole tree on Windows", async () => 
     }
     else assert.equal(killed, 1);
   }
+});
+
+test("transcript usage is split per model, tokens only", () => {
+  const line = (id, model, u) => JSON.stringify({ type: "assistant", message: { id, model, usage: u } });
+  const u = addUsage(emptyUsage(), [
+    line("a", "claude-opus-5-5", { input_tokens: 5, output_tokens: 1, cache_read_input_tokens: 100, cache_creation_input_tokens: 20 }),
+    line("b", "claude-haiku-5-5", { input_tokens: 2, output_tokens: 3 }),
+    line("c", "<synthetic>", { input_tokens: 0, output_tokens: 0 }),
+  ], new Set());
+  assert.deepEqual([u.input_tokens, u.output_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens, u.turns], [7, 4, 100, 20, 3]);
+  assert.deepEqual(Object.keys(u.models), ["claude-opus-5-5", "claude-haiku-5-5"]);
+  assert.deepEqual(u.models["claude-opus-5-5"], { input_tokens: 5, output_tokens: 1, cache_creation_input_tokens: 20, cache_read_input_tokens: 100 });
 });

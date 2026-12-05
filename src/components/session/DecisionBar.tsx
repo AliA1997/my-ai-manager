@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { memo, useId, useRef, useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { approveLabel } from '../../lib/session';
+import { ModelPicker } from './ModelPicker';
 import { useSessionContext } from './useSession';
 
 const button =
@@ -23,7 +24,7 @@ function DecisionForm({ choice, onClose }: { choice: Choice; onClose: () => void
 
   const decide = useMutation({
     mutationFn: () =>
-      s.run({ intent: 'decision', key: s.key, decision: choice, comment: comment.trim(), force }),
+      s.run({ intent: 'decision', key: s.key, decision: choice, comment: comment.trim(), force, model: s.model }),
     onSuccess: (res) => {
       const body = res.body ?? {};
       onClose();
@@ -90,7 +91,12 @@ function DecisionForm({ choice, onClose }: { choice: Choice; onClose: () => void
       <p id={`${id}-error`} role="alert" className="min-h-6 text-danger">
         {error}
       </p>
-      <div className="flex justify-end gap-3">
+      <div className="flex items-center justify-end gap-3">
+        {approve ? null : (
+          <span className="mr-auto">
+            <ModelPicker />
+          </span>
+        )}
         <button
           type="button"
           onClick={onClose}

@@ -8,7 +8,22 @@ import path from "node:path";
 const SESSION_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 const DEBOUNCE_MS = 150;
 
-export const emptyUsage = () => ({ input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, turns: 0 });
+export const TOKEN_KEYS = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
+const emptyTokens = () => ({ input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 });
+export const emptyUsage = () => ({ ...emptyTokens(), turns: 0, models: {} });
+
+/** Adds token counts `u` to `target`, and to `target.models[model]` when a model is named. */
+export function addTokens(target, u, model) {
+  const add = (t) => {
+    for (const k of TOKEN_KEYS) t[k] += typeof u?.[k] === "number" ? u[k] : 0;
+  };
+  add(target);
+  if (model) {
+    target.models ??= {};
+    add((target.models[model] ??= emptyTokens()));
+  }
+  return target;
+}
 
 /**
  * Adds the usage of transcript lines to `usage`. Claude Code writes one line per content block of a reply, each
@@ -29,10 +44,7 @@ export function addUsage(usage, lines, seen) {
     const id = msg.id ?? entry.uuid;
     if (id && seen.has(id)) continue;
     if (id) seen.add(id);
-    usage.input_tokens += u.input_tokens ?? 0;
-    usage.output_tokens += u.output_tokens ?? 0;
-    usage.cache_creation_input_tokens += u.cache_creation_input_tokens ?? 0;
-    usage.cache_read_input_tokens += u.cache_read_input_tokens ?? 0;
+    addTokens(usage, u, typeof msg.model === "string" && msg.model !== "<synthetic>" ? msg.model : null);
     usage.turns += 1;
   }
   return usage;
@@ -79,7 +91,7 @@ export class ClaudeWatcher extends EventEmitter {
   async usage(id, file) {
     if (!this.#files.has(id) && file) await this.#read(id, file);
     const f = this.#files.get(id);
-    return f ? { ...f.usage } : emptyUsage();
+    return f ? structuredClone(f.usage) : emptyUsage();
   }
 
   #schedule(id, file) {
@@ -88,7 +100,7 @@ export class ClaudeWatcher extends EventEmitter {
       this.#timers.delete(id);
       this.#read(id, file).then((changed) => {
         const f = this.#files.get(id);
-        if (changed && f) this.emit("change", { id, file, usage: { ...f.usage }, updated_at: f.updated_at });
+        if (changed && f) this.emit("change", { id, file, usage: structuredClone(f.usage), updated_at: f.updated_at });
       }, (e) => { if (e?.code !== "ENOENT") this.emit("error", e); });
     }, DEBOUNCE_MS);
     t.unref?.();

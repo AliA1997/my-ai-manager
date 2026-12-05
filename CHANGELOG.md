@@ -6,6 +6,20 @@
 
 The rest of the 2026-11-03 plan (`docs/superpowers/plans/2026-11-03-logs-sessions-plans-fixes.md`, Tasks 2–4): log hand-off, session management and plan management. Its stage inference for plan folders and its Claude-session cache shipped early (0.3.0, and again in 3.2.0).
 
+## [3.5.0] - 2026-12-05
+
+Claude uses Haiku by default, you can pick the model, usage counts tokens only, and End session only ends.
+
+### Added
+- **Model picker** next to Send to Agent and in Request changes: Haiku (default), Sonnet, Opus, and Fable for enterprise (`MY_LAVISH_ENTERPRISE=1`). The choice is remembered.
+
+### Changed
+- **Haiku by default:** every Claude run (headless and terminal launches) passes `--model`, defaulting to `claude-haiku-5-5`. Routes accept an optional `model` from an allowlist; unknown values get 400.
+- **Usage shows tokens only:** input, output, cache read and cache write, split per model. Cost figures are removed.
+
+### Fixed
+- **End session** now stops the running headless turn and disconnects Claude, so it no longer keeps editing the plan or starts another turn.
+
 ## [3.4.6] - 2026-12-03
 
 Signing out works, and Connect Claude stays closed while Claude is connected.
