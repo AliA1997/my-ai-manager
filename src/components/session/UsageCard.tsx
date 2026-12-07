@@ -92,7 +92,8 @@ export const UsageCard = memo(function UsageCard() {
         ) : null}
       </dl>
       <p className="mt-1 text-xs text-muted">
-        Token counts as Claude Code reports them. With a Pro or Max login these count toward your plan's usage limits.
+        Token counts as Claude Code reports them. With a Pro or Max login these count toward your plan's usage
+        limits.
       </p>
     </section>
   );

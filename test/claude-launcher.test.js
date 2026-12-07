@@ -89,7 +89,7 @@ test("launchClaude refuses unknown platforms", async () => {
 const HOSTILE = "/tmp/O'Brien\\x’; calc; ’\\$(calc)/p.md";
 
 test("the launch prompt carries the label and explains the 1:50 reconnect cycle", () => {
-  const p = buildPrompt({ file: "/r/auth.plan.md", feature: "auth", stage: "interrogation" });
+  const p = buildPrompt({ file: "/r/auth.plan.md", stage: "interrogation" });
   assert.ok(p.startsWith("[see · auth · Interrogation] "));
   assert.match(p, /--stage interrogation/);
   assert.match(p, /1:50 with reconnect: true; run it again right away/);

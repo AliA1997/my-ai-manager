@@ -129,14 +129,12 @@ export const HOME_USAGE = [
   "see end <file>           end the session",
   "see status <file>        read-only: session status, stage, listening, queued notes (never takes feedback)",
   "see stage <file> [name]  read or set the stage label: plan, interrogation, implementation, verification, none",
-  "see feature start <name> --requirements <file|->  start a four-stage feature (--dir, --with-claude)",
-  "see feature status <name>  stages, current stage, next_step",
   "see prune                list sessions whose file is gone; --yes removes them (--dry-run only lists)",
   "see design               page design rules",
   "see playbook [id]        page recipes: plan, diagram, table, comparison, input, interrogation, progress, verification, multi",
-  "see dashboard            open the dashboard: sessions, features, errors, plans and notifications",
+  "see dashboard            open the dashboard: sessions, errors, plans and notifications",
   "see logs                 open the newest Claude session's log in the browser",
-  "see error-logs           open the error log tabs: in a project, session and plan errors, its superpowers plans and sessions; elsewhere, recent sessions only (--dir, --no-open)",
+  "see error-logs           open the error log tabs: in a project, session and plan errors, the plans in its plan folders and sessions; elsewhere, recent sessions only (--dir, --no-open)",
   "see errors similar <text>  past errors like <text>, best first: by meaning with Pinecone, else by shared words; needs USE_ERROR_SEARCH=true (--limit <n>, --context <plan|session>, --severity <name>)",
   "see errors store         where error records live: Pinecone when PINECONE_API_KEY is set and USE_PINECONE=true, else the local file; needs USE_ERROR_SEARCH=true",
   "see paths                every folder and file see uses (state, error log, logs, runtime) and why (--json)",
@@ -144,8 +142,8 @@ export const HOME_USAGE = [
   "see stop                 stop the local server",
   "see logout               sign out every browser (a new browser key)",
   "see url [file|dashboard|logs|errors]  print a one-time sign-in link for a page (works once, for a minute; --dir picks the folder for errors)",
-  "flags: --json, --no-open, --reopen, --with-claude, --agent, --stage <name>, --claude-session <id>, --timeout-ms <ms>, --agent-reply <text>, --agent-reply-file <file|->, --requirements <file|->, --dir <dir>, --limit <n>, --context <name>, --severity <name>, --dry-run, --yes, --version (-v, -V), --help (-h)",
-  "env: MY_LAVISH_PORT, MY_LAVISH_STATE_DIR, MY_LAVISH_DATA_DIR, MY_LAVISH_ERROR_LOG, MY_LAVISH_NO_OPEN, MY_LAVISH_SERVER_WINDOW, MY_LAVISH_IDLE_TIMEOUT_MS, MY_LAVISH_ALLOWED_HOSTS, MY_LAVISH_LAUNCHER, MY_LAVISH_TERMINAL, USE_ERROR_SEARCH, USE_PINECONE, PINECONE_API_KEY, PINECONE_INDEX, PINECONE_NAMESPACE",
+  "flags: --json, --no-open, --reopen, --with-claude, --agent, --stage <name>, --claude-session <id>, --timeout-ms <ms>, --agent-reply <text>, --agent-reply-file <file|->, --dir <dir>, --limit <n>, --context <name>, --severity <name>, --dry-run, --yes, --version (-v, -V), --help (-h)",
+  "env: MY_LAVISH_PORT, MY_LAVISH_STATE_DIR, MY_LAVISH_DATA_DIR, MY_LAVISH_ERROR_LOG, MY_LAVISH_NO_OPEN, MY_LAVISH_SERVER_WINDOW, MY_LAVISH_IDLE_TIMEOUT_MS, MY_LAVISH_ALLOWED_HOSTS, MY_LAVISH_LAUNCHER, MY_LAVISH_TERMINAL, MY_LAVISH_PLAN_PATHS, USE_ERROR_SEARCH, USE_PINECONE, PINECONE_API_KEY, PINECONE_INDEX, PINECONE_NAMESPACE",
 ].join("\n");
 
 /**
@@ -162,9 +160,8 @@ export const COMMANDS = [
   { name: "open", group: "Multi-file", usage: "see open <file> <file...>", about: "one review with a tab per file (.html .md .mmd, images, .txt .log .json .csv)" },
   { name: "add", group: "Multi-file", usage: "see add <primary> <file...>", about: "add outputs to a running review" },
   { name: "remove", group: "Multi-file", usage: "see remove <primary> <output-id>", about: "take an output out of a review (its file is not changed)" },
-  { name: "feature", group: "Features", usage: "see feature start <name> --requirements <file|-> [--dir <dir>] [--with-claude]\nsee feature status <name>", about: "run a feature through Plan, Interrogation, Implementation, Verification" },
-  { name: "design", group: "Features", usage: "see design", about: "page design rules" },
-  { name: "playbook", group: "Features", usage: "see playbook [id]", about: "page recipes: plan, diagram, table, comparison, input, interrogation, progress, verification, multi" },
+  { name: "design", group: "Pages", usage: "see design", about: "page design rules" },
+  { name: "playbook", group: "Pages", usage: "see playbook [id]", about: "page recipes: plan, diagram, table, comparison, input, interrogation, progress, verification, multi" },
   { name: "logs", group: "Errors", usage: "see logs [--no-open]", about: "open the newest Claude session's log" },
   { name: "error-logs", group: "Errors", usage: "see error-logs [--dir <dir>] [--no-open]", about: "open the error log tabs for this project" },
   { name: "errors", group: "Errors", usage: "see errors similar <text> [--limit <n>] [--context plan|session] [--severity <name>]\nsee errors store", about: "past errors like <text>, or where error records live (needs USE_ERROR_SEARCH=true)" },
@@ -178,7 +175,7 @@ export const COMMANDS = [
   { name: "server", group: "Server", usage: "see server", about: "run the server in this terminal" },
 ];
 
-export const HELP_GROUPS = ["Core loop", "Multi-file", "Features", "Errors", "Diagnostics", "Server"];
+export const HELP_GROUPS = ["Core loop", "Multi-file", "Pages", "Errors", "Diagnostics", "Server"];
 
 export const ENV_HELP = [
   ["MY_LAVISH_PORT", "server port (default 4388)"],
@@ -191,6 +188,7 @@ export const ENV_HELP = [
   ["MY_LAVISH_ALLOWED_HOSTS", "extra host names the server accepts"],
   ["MY_LAVISH_LAUNCHER", "off hides Connect Claude on review pages; Claude itself always runs headless"],
   ["MY_LAVISH_TERMINAL", "custom terminal as a JSON argv containing \"{cmd...}\""],
+  ["MY_LAVISH_PLAN_PATHS", "plan folders as a JSON array, e.g. [\"~/Downloads\",\"docs/plans\"] (overrides config.json planPaths; default: Downloads)"],
   ["USE_ERROR_SEARCH", "true = enable `see errors`"],
   ["USE_PINECONE, PINECONE_API_KEY", "share error records through Pinecone"],
   ["PINECONE_INDEX, PINECONE_NAMESPACE", "Pinecone index and namespace"],
@@ -202,7 +200,7 @@ export const commandInfo = (name) => COMMANDS.find((c) => c.name === name);
 /** Readable multi-line help for people (`see --help`); agents get HOME_USAGE with --json or --agent. */
 export function humanHelp(version) {
   const width = 36;
-  const heads = { "<file>": "see <file.html|file.md>", feature: "see feature start|status", errors: "see errors similar|store" };
+  const heads = { "<file>": "see <file.html|file.md>", errors: "see errors similar|store" };
   const lines = [`see ${version}: review an agent's plans as live, annotatable pages.`, "", "Usage: see <command> [args] [flags]   (bare `see` opens the dashboard)", "       see-plan <command> works the same (bare `see-plan` opens the dashboard too)"];
   for (const group of HELP_GROUPS) {
     lines.push("", group);

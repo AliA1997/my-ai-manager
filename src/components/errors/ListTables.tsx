@@ -78,7 +78,7 @@ export const PlansTable = memo(function PlansTable({ items, onOpen, busy }: Plan
         </table>
       </div>
       <p className="py-2 text-xs text-muted">
-        The {items.length} most recently created plans in docs/superpowers/plans/.
+        The {items.length} most recently created plans in your plan folders.
       </p>
     </>
   );

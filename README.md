@@ -15,7 +15,7 @@ This is a small re-implementation of the core loop of [lavish-axi](https://githu
 - [Leaving notes, with a mouse or the keyboard](#leaving-notes-with-a-mouse-or-the-keyboard)
 - [Colour themes](#colour-themes)
 - [Use it from an agent](#use-it-from-an-agent)
-- [Run a feature through four stages](#run-a-feature-through-four-stages)
+- [Plan folders](#plan-folders)
 - [How it works](#how-it-works)
 - [CLI reference](#cli-reference)
 - [Working with Claude from the page](#working-with-claude-from-the-page)
@@ -69,7 +69,7 @@ To work on see itself from a clone, follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 A browser is needed only for the human side; use `--no-open` to skip launching it.
 
-**WSL (Ubuntu on Windows):** install with the `sh` one-liner _inside_ WSL and keep your projects in the WSL home (`~/projects`), not under `/mnt/c`: file watching and live reload are unreliable there. The page opens in your Windows browser (`wslview`, then `explorer.exe`); if neither works, see prints a link to paste. **Connect Claude** runs Claude headless inside WSL with your Claude Code login; no window opens.
+**WSL (Ubuntu on Windows):** install with the `sh` one-liner _inside_ WSL and keep your projects in the WSL home (`~/projects`), not under `/mnt/c`: file watching and live reload are unreliable there. The page opens in your browser (`wslview`, then `$BROWSER`, `sensible-browser`, `x-www-browser`, `xdg-open`); see never opens a file manager, and if no browser starts it prints a link to paste. **Connect Claude** runs Claude headless inside WSL with your Claude Code login; no window opens.
 
 ## Quick start
 
@@ -158,22 +158,11 @@ Copy `skills/my-lavish/` into your agent's skills folder (for Claude Code: `~/.c
 
 To attach a Claude Code session from the command line, pass its id (the file name of a `~/.claude/projects/<project>/<id>.jsonl`): `see examples/plan.html --claude-session <session-uuid>`. If the session was ended earlier, add `--reopen`.
 
-## Run a feature through four stages
+## Plan folders
 
-```
-see feature start export-csv --requirements reqs.md --with-claude
-```
+see looks for plans (`.md` files, one level deep, newest first) in a list of **plan folders**. By default that is the Downloads folder of the system where you started see: your Windows Downloads when started on Windows, `~/Downloads` (or `XDG_DOWNLOAD_DIR`) when started on Linux or inside WSL. When see runs on Windows and the project lives in WSL (`\wsl.localhost\…`), the default is that distro's `~/Downloads`.
 
-This writes `export-csv.requirements.md` and a placeholder `export-csv.plan.md`, opens the Plan stage, and starts Claude to write the plan. Each stage has its own page and its own fresh Claude session:
-
-| Stage          | Page you review             | Claude's job                                                          | Done when                                                                      |
-| -------------- | --------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Plan           | `<name>.plan.md`            | Write the plan from the requirements                                  | You press **Approve plan**                                                     |
-| Interrogation  | `<name>.interrogation.html` | Ask numbered questions with recommended answers, then update the plan | You approve                                                                    |
-| Implementation | `<name>.progress.html`      | Build task by task, keeping the progress page current                 | You approve                                                                    |
-| Verification   | `<name>.verification.html`  | Check each criterion with evidence; no fixes                          | You press **Accept**, or **Request changes** to send it back to Implementation |
-
-After an approval, the panel shows **Start <next stage> →**: one click opens the next page and launches a fresh Claude for it. **Skip to next stage** moves on without approval. The dashboard (`see dashboard`) shows every feature's progress; start a new one with `see feature start`.
+Manage the folders on **Error logs › Plans**: **Add plan folder**, **Remove**, and **Browse…** next to any folder that was not found. The folder picker lists only folders, under your home folder, your drives and (on Windows) `WSL: <distro>`. **Use Linux default path** switches to the WSL distro's Downloads if you started see on Windows by mistake. Your choices are saved as `planPaths` in `config.json`, so they survive restarts and upgrades. Relative entries resolve against the project root; `~` and absolute paths work too. `MY_LAVISH_PLAN_PATHS` (a JSON array) overrides the saved list.
 
 ## How it works
 
@@ -213,11 +202,9 @@ Every command is `see <command>`; `see-plan <command>` works the same.
 | `end <file>`                                    | Ends the session                                                                                                                                                                                                                                                                                                     |
 | `status <file>`                                 | Read-only: status, stage, whether an agent is listening, queued notes. Never takes feedback                                                                                                                                                                                                                          |
 | `stage <file> [name]`                           | Reads or sets the stage label (`plan`, `interrogation`, `implementation`, `verification`, `none`)                                                                                                                                                                                                                    |
-| `feature start <name> --requirements <file\|->` | Starts a four-stage feature in `--dir` (default: the current folder)                                                                                                                                                                                                                                                 |
-| `feature status <name>`                         | The feature's stages and current stage                                                                                                                                                                                                                                                                               |
-| `dashboard`                                     | Opens the dashboard (sessions, features, errors, plans, notifications); with `--no-open`, prints its URL                                                                                                                                                                                                             |
+| `dashboard`                                     | Opens the dashboard (sessions, errors, plans, notifications); with `--no-open`, prints its URL                                                                                                                                                                                                             |
 | `logs`                                          | Opens the Claude log page (newest Claude session's log); with `--no-open`, prints its URL                                                                                                                                                                                                                            |
-| `error-logs`                                    | Opens the error-log tabs for the current folder (`--dir` for another). In a project: Session and Plan Error Logs, its superpowers plans and Sessions. Elsewhere: only recent Sessions. See [Error logs](#error-logs)                                                                                                 |
+| `error-logs`                                    | Opens the error-log tabs for the current folder (`--dir` for another). In a project: Session and Plan Error Logs, Plans and Sessions; with no errors it shows only "No error logs". See [Error logs](#error-logs)                                                                                                 |
 | `errors similar <text>`                         | Past errors like `<text>`, best first: by meaning with Pinecone, else by shared words. Needs `USE_ERROR_SEARCH=true` (or `USE_PINECONE=true`). Filters: `--limit <1-50>`, `--context plan\|session`, `--severity low\|medium\|high\|send_to_it\|unrated`                                                             |
 | `errors store`                                  | Which store holds error records (local `data/errors` or Pinecone) and why. Needs `USE_ERROR_SEARCH=true`                                                                                                                                                                                                             |
 | `url [file\|dashboard\|logs\|errors]`           | Prints a one-time sign-in link (works once, for a minute) for that page; the dashboard by default. Use it when a browser shows the sign-in page, or over SSH                                                                                                                                                         |
@@ -237,14 +224,13 @@ Every command is `see <command>`; `see-plan <command>` works the same.
 | `--json`                                                          | any                               | JSON instead of TOON text                                                                                         |
 | `--no-open`                                                       | open, dashboard, logs, error-logs | Do not launch a browser                                                                                           |
 | `--reopen`                                                        | open                              | Reopen a session the user ended                                                                                   |
-| `--with-claude`                                                   | open, feature start               | Also start Claude headless (no window opens)                                                                      |
+| `--with-claude`                                                   | open                              | Also start Claude headless (no window opens)                                                                      |
 | `--stage <name>`                                                  | open, poll                        | Label the stage                                                                                                   |
 | `--agent`                                                         | poll                              | Poll as an agent outside Claude Code (1:50 cycles)                                                                |
 | `--claude-session <uuid>`                                         | open, poll                        | Which Claude session the panel shows; inside Claude Code, poll fills it in on its own                             |
 | `--agent-reply <text>` / `--agent-reply-file <path\|->`           | poll, reply                       | The reply to post                                                                                                 |
 | `--timeout-ms <n>`                                                | poll                              | Return `waiting` after this long                                                                                  |
-| `--requirements <file\|->`                                        | feature start                     | The requirements, from a file or stdin                                                                            |
-| `--dir <path>`                                                    | feature start, error-logs, url    | The folder to use instead of the current one                                                                      |
+| `--dir <path>`                                                    | error-logs, url                   | The folder to use instead of the current one                                                                      |
 | `--limit <n>` / `--context <plan\|session>` / `--severity <name>` | errors similar                    | Filter and limit the matches                                                                                      |
 | `--dry-run`                                                       | prune, migrate                    | Show what would change; change nothing                                                                            |
 | `--yes`                                                           | prune                             | Confirm the removal                                                                                               |
@@ -258,10 +244,10 @@ A mistyped command or flag gets a "did you mean …?" suggestion. Every output i
 ## Working with Claude from the page
 
 - **Connection card** at the top of the panel shows one state at a time: _No agent connected_ (with **Connect Claude**, and **Resume last session** when there is an earlier Claude conversation), _working on your feedback_ (a headless turn is running), and _connected — waiting for your feedback_.
-- **Connect Claude** runs Claude headless with your Claude Code login, in the plan's repo root, with a labeled prompt (`[see · <feature> · <Stage>] …`). No terminal opens. See [Connect Claude: sign in](#connect-claude-sign-in) for signing in, the commands it runs, and what it costs.
+- **Connect Claude** runs Claude headless with your Claude Code login, in the plan's repo root, with a labeled prompt (`[see · <file name> · <Stage>] …`). No terminal opens. See [Connect Claude: sign in](#connect-claude-sign-in) for signing in, the commands it runs, and what it costs.
 - **Claude usage** panel, under the card: turns, tokens in and out, the last turn, and the API-equivalent price for this review, plus the whole transcript's totals. If a turn fails (for example, the token was refused), the panel says why.
 - **Session feedback** (on the card): 👍/👎, categories (_Wrong direction_, _Too slow_, _Broke something_, _Ignored my notes_, _Great job_) and a note. It reaches the agent on its next poll and is logged to `feedback.jsonl` in the state folder.
-- **Approve / Request changes** sit above the composer for plans and staged sessions. Approve ends the session as _approved_ (and, in a feature, opens the next stage). **⋯ More** holds _Comment on the whole plan_, _Send & End_ and _End session_; ending asks first. After a session ends, **Resume (keep history)** reopens it and **Start fresh** clears the chat (earlier rounds stay under _Previous rounds_).
+- **Approve / Request changes** sit above the composer for plans and staged sessions. Approve ends the session as _approved_. **⋯ More** holds _Comment on the whole plan_, _Send & End_ and _End session_; ending asks first. After a session ends, **Resume (keep history)** reopens it and **Start fresh** clears the chat (earlier rounds stay under _Previous rounds_).
 - **Revision rN ▾** lists the last 20 versions of the page; pick one to view it read-only. After each reload the blocks that changed are outlined for 10 s.
 - **Stage menu** in the header labels the session. A label inferred from your words or the file name shows _(inferred) · Confirm_; inference never overrides a label you or the agent set.
 - **Claude log** tab shows that session's transcript (`~/.claude/projects/*/<session-id>.jsonl`, or `$CLAUDE_CONFIG_DIR`). A Claude agent's poll attaches its own session when none is attached yet (it never replaces one you picked); `--claude-session <uuid>` always sets it. It updates when the server's file watch sees the transcript change (no polling). Each read takes at most 256 KB and the tab keeps the last 500 entries.
@@ -299,12 +285,13 @@ Run **`see error-logs`** (or `--dir <path>`) to open the error-log view for the 
 
 - **In a project folder**, meaning the nearest folder above you that has `.git`, `docs/superpowers/` or `.superpowers/` (your home folder never counts), the page (`/errors?project=<key>`) has **four tabs**.
 - **Anywhere else**, the page (`/errors`) shows **only the Sessions tab**, plus links to projects you opened before.
+- **With no session or plan errors**, the page shows only "No error logs" (and, in a project, the Plans tab); recent sessions are not listed.
 
 The URL keeps the open tab (`?tab=session-errors`, `?tab=plan-errors`, `?tab=plans`, `?tab=sessions`), and the arrow keys, Home and End move between tabs.
 
 - **Session Error Logs**: errors logged from ordinary sessions, with severity, the entry (expandable to its full text), the reason, the Claude session and when it was logged. Search, a severity filter and a pager narrow the list.
 - **Plan Error Logs**: the same, for errors logged from a planning session (a Claude session attached to a review session whose stage is Plan), plus the plan file.
-- **Plans**: the 50 most recently created **superpowers plans** in the project's `docs/superpowers/plans/` (dated by their `YYYY-MM-DD-` prefix, otherwise by file creation time), with title, status (Not opened, Open, Needs changes, Approved, Ended, Archived) and error counts. **Open** starts a review session for a plan that isn't open yet.
+- **Plans**: the 50 newest `.md` plans in your [plan folders](#plan-folders), with title, status (Not opened, Open, Needs changes, Approved, Ended, Archived) and error counts. **Open** starts a review session for a plan that isn't open yet.
 - **Sessions**: the 75 most recent Claude sessions, with the attached review session and stage and their error counts.
 
 Each error has a severity:
@@ -332,7 +319,7 @@ Whether an error is a plan or a session error is worked out by the server when i
 | settings (`config.json`, optional)                                  | `$XDG_CONFIG_HOME/see-plan` (`~/.config/see-plan`)     | `~/Library/Application Support/see-plan` | `%APPDATA%\see-plan`            |
 | pre-4.2 error log (`error-log.json`, read once)                     | `$XDG_DATA_HOME/see-plan` (`~/.local/share/see-plan`)  | `~/Library/Application Support/see-plan` | `%LOCALAPPDATA%\see-plan\data`  |
 
-On macOS, `XDG_*` variables you set explicitly win over `~/Library`. A relative `XDG_*` value is ignored. The settings `config.json` may hold `launcher`, `terminal` and `server_window` (the same values as `MY_LAVISH_LAUNCHER`, `MY_LAVISH_TERMINAL` and `MY_LAVISH_SERVER_WINDOW`; the variables win).
+On macOS, `XDG_*` variables you set explicitly win over `~/Library`. A relative `XDG_*` value is ignored. The settings `config.json` may hold `planPaths` (see [Plan folders](#plan-folders)), `launcher`, `terminal` and `server_window` (the same values as `MY_LAVISH_LAUNCHER`, `MY_LAVISH_TERMINAL` and `MY_LAVISH_SERVER_WINDOW`; the variables win).
 
 **Errors, notifications, sessions and plans** (the current store, since 4.2) live in a **`data/` folder**: `MY_LAVISH_DATA_DIR` when set, otherwise `data/` in the folder the server was started from (the folder you ran the first `see` command in). The server creates it on first run, only when it is missing, and logs `created data folder <path>`. `see errors store` (with `USE_ERROR_SEARCH=true`) prints the errors folder in use. Each domain has its own folder with `docstore.sqlite` (the records, in Node's built-in SQLite), `index.vec` (the local vector index, rebuilt from the records if lost) and `manifest.json`:
 
@@ -442,7 +429,7 @@ That browser has no valid cookie (first visit, expired, or after Sign out or `se
 
 ### WSL: no browser opens, or the page does not reload
 
-see opens the Windows browser through `wslview`, then `explorer.exe`; if both fail it prints a link to paste. Install `wslu` for `wslview`. Keep projects under the WSL home (`~/projects`), not `/mnt/c`, where file watching is unreliable.
+see opens your browser through `wslview`, then the Linux browser chain; it never opens File Explorer, and if every launcher fails it prints a link to paste. Install `wslu` for `wslview`. Keep projects under the WSL home (`~/projects`), not `/mnt/c`, where file watching is unreliable.
 
 ### Port 4388 is in use
 

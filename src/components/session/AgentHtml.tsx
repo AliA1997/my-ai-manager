@@ -23,7 +23,12 @@ function draw(nodes: readonly AgentNode[]): ReactNode[] {
         );
       case 'pre':
         return (
-          <CodeBox key={key} code={agentText(node.children)} label="Code from the agent" language={node.language} />
+          <CodeBox
+            key={key}
+            code={agentText(node.children)}
+            label="Code from the agent"
+            language={node.language}
+          />
         );
       case 'code':
         return (

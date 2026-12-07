@@ -22,7 +22,7 @@ function fakeIo(env = {}) {
 test("--help is readable grouped text for people; --json keeps the agent list", async () => {
   const h = fakeIo();
   assert.equal(await run(["--help"], h.io), 0);
-  for (const group of ["Core loop", "Multi-file", "Features", "Errors", "Diagnostics", "Server", "Environment"]) assert.match(h.stdout(), new RegExp(`^${group}$`, "m"), group);
+  for (const group of ["Core loop", "Multi-file", "Pages", "Errors", "Diagnostics", "Server", "Environment"]) assert.match(h.stdout(), new RegExp(`^${group}$`, "m"), group);
   assert.match(h.stdout(), /see url/);
   assert.match(h.stdout(), /MY_LAVISH_LAUNCHER/);
   assert.match(h.stdout(), /MY_LAVISH_TERMINAL/);
@@ -76,16 +76,6 @@ test("a non-path first argument shows the usage line, not File not found", async
   } finally {
     await fs.promises.rm(state, { recursive: true, force: true });
   }
-});
-
-test("a missing requirements file is named plainly, without ENOENT", async () => {
-  const a = fakeIo({ MY_LAVISH_PORT: "1" });
-  // --requirements is read before the server is needed only after ensureServer; call the reader path through feature start.
-  const missing = path.join(os.tmpdir(), "mla-no-such-reqs.md");
-  const code = await run(["feature", "start", "x", "--requirements", missing, "--json"], a.io).catch(() => 1);
-  assert.equal(code, 1);
-  const out = JSON.parse(a.stdout());
-  assert.doesNotMatch(out.error.message, /ENOENT/);
 });
 
 test("next_step commands keep Windows paths readable", () => {

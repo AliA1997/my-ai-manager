@@ -24,31 +24,21 @@ function DecisionForm({ choice, onClose }: { choice: Choice; onClose: () => void
 
   const decide = useMutation({
     mutationFn: () =>
-      s.run({ intent: 'decision', key: s.key, decision: choice, comment: comment.trim(), force, model: s.model }),
-    onSuccess: (res) => {
-      const body = res.body ?? {};
+      s.run({
+        intent: 'decision',
+        key: s.key,
+        decision: choice,
+        comment: comment.trim(),
+        force,
+        model: s.model,
+      }),
+    onSuccess: () => {
       onClose();
       if (approve) {
         s.hint('Approved.');
         s.markEnded('approved');
       } else {
         s.hint('Change request sent.');
-      }
-      if (body.workflow || body.next !== undefined) {
-        s.push({
-          type: 'workflow',
-          workflow: body.workflow,
-          nextStage:
-            body.next !== undefined && s.workflow
-              ? {
-                  from: s.stage,
-                  next: typeof body.next === 'string' ? body.next : null,
-                  next_url: typeof body.next_url === 'string' ? body.next_url : null,
-                  next_key: typeof body.next_key === 'string' ? body.next_key : null,
-                  reopened: !approve,
-                }
-              : undefined,
-        });
       }
     },
     onError: (e) => {

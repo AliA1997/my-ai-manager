@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
-import { getJson, queryString } from './api';
+import { getJson, queryString, sendJson } from './api';
 import { emptyLog, mergeLog } from './logs';
 import { parsePage, type ClaudeInfo, type SessionPage } from './session';
 import type {
@@ -7,11 +7,13 @@ import type {
   DataPage,
   ErrorItem,
   ErrorsSummary,
+  FolderListing,
   HomeData,
   LogBody,
   LogState,
   NotificationItem,
   PlanItem,
+  PlanPathsConfig,
   ProjectView,
   SessionItem,
 } from './types';
@@ -97,7 +99,7 @@ export const homeQuery = () =>
     queryKey: ['home'],
     queryFn: async ({ signal }): Promise<HomeData> => {
       const body = await getJson<Partial<HomeData>>('/api/sessions', signal);
-      return { sessions: body.sessions ?? [], workflows: body.workflows ?? [] };
+      return { sessions: body.sessions ?? [] };
     },
     refetchInterval: REFRESH_MS, // the live socket is the fast path; this is the fallback
   });
@@ -107,7 +109,6 @@ export const dataConfigQuery = () =>
     queryKey: ['data-config'],
     queryFn: ({ signal }) => getJson<DataConfig>('/api/data/config', signal),
   });
-
 
 /** True when the reader is within 120 px of the bottom. Measured before the next entries render. */
 function nearBottom(): boolean {
@@ -139,7 +140,7 @@ export const logQuery = (id: string) =>
     gcTime: 60_000,
   });
 
-/** The review page's session: its chat, stage, workflow and outputs. Live changes arrive on the socket (lib/session-live.ts). */
+/** The review page's session: its chat, stage and outputs. Live changes arrive on the socket (lib/session-live.ts). */
 export const sessionPageQuery = (key: string) =>
   queryOptions({
     queryKey: ['session-page', key],
@@ -210,7 +211,12 @@ export const helpQuery = () =>
     staleTime: Infinity,
   });
 
-export type TokenCounts = { input_tokens: number; output_tokens: number; cache_creation_input_tokens: number; cache_read_input_tokens: number };
+export type TokenCounts = {
+  input_tokens: number;
+  output_tokens: number;
+  cache_creation_input_tokens: number;
+  cache_read_input_tokens: number;
+};
 /** Token counts per model id, e.g. { "claude-opus-4-1": {...} }. */
 export type ModelTokens = Record<string, TokenCounts>;
 export type TurnUsage = TokenCounts & { models?: ModelTokens };
@@ -227,4 +233,22 @@ export const usageQuery = (key: string) =>
     queryKey: ['usage', key],
     queryFn: ({ signal }) => getJson<SessionUsage>(`/api/${encodeURIComponent(key)}/usage`, signal),
     staleTime: Infinity,
+  });
+
+export const planPathsQuery = () =>
+  queryOptions({
+    queryKey: ['plan-paths'],
+    queryFn: ({ signal }) => getJson<PlanPathsConfig>('/api/plan-paths', signal),
+  });
+
+/** Saves the plan folders (an empty list means the default folder). */
+export const savePlanPaths = (paths: readonly string[]): Promise<PlanPathsConfig> =>
+  sendJson<PlanPathsConfig>('/api/plan-paths', 'PUT', { paths });
+
+/** The folder picker's listing; no path asks the server for its starting folder. */
+export const foldersQuery = (path: string | null) =>
+  queryOptions({
+    queryKey: ['folders', path ?? ''],
+    queryFn: ({ signal }) => getJson<FolderListing>(`/api/folders${queryString({ path })}`, signal),
+    staleTime: 0,
   });

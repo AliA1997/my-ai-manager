@@ -4,7 +4,7 @@ import path from "node:path";
 import { Mutex } from "./async-mutex.js";
 import { htmlPathFor } from "./plan-markdown.js";
 import { MAX_OUTPUTS, outputIdFor, outputsOf } from "./outputs.js";
-import { canRelabel, inferStageFromPath, isStage, isStageSource } from "./stages.js";
+import { canRelabel, inferStageFromPath, isStage, isStageSource } from "./session-stage.js";
 
 const MAX_HISTORY = 10;
 
@@ -122,7 +122,7 @@ export class SessionStore {
     return s;
   }
 
-  upsertSession(file, baseUrl, { reopen = false, source_file, stage, workflow_id } = {}) {
+  upsertSession(file, baseUrl, { reopen = false, source_file, stage } = {}) {
     return this.#tx((state) => {
       if (source_file !== undefined && htmlPathFor(source_file) !== file) {
         throw new StoreError("VALIDATION_ERROR", "source_file must be the Markdown source of file");
@@ -140,7 +140,6 @@ export class SessionStore {
         const inferred = inferStageFromPath(source_file ?? file);
         if (isStage(stage)) Object.assign(session, { stage, stage_source: "flag" });
         else if (inferred) Object.assign(session, { stage: inferred, stage_source: "path" });
-        if (workflow_id) session.workflow_id = workflow_id;
         state.sessions[key] = session;
         return [{ status: "opened", session }, true];
       }
@@ -155,7 +154,6 @@ export class SessionStore {
         const inferred = inferStageFromPath(existing.source_file ?? existing.file);
         if (inferred && canRelabel(existing.stage_source, "path")) Object.assign(existing, { stage: inferred, stage_source: "path" });
       }
-      if (workflow_id) existing.workflow_id = workflow_id;
       delete existing.archived;
       if (existing.status === "ended") reopen_(existing);
       existing.updated_at = now();

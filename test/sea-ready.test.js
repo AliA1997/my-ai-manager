@@ -41,14 +41,14 @@ test("openUrl uses one argv item, never a shell, and only local URLs", async () 
     calls.push({ command, args, opts });
     return { unref() {} };
   };
-  await openUrl("http://127.0.0.1:4388/session/abc?x=1&y=2", { platform: "linux", spawnFn });
+  await openUrl("http://127.0.0.1:4388/session/abc?x=1&y=2", { platform: "linux", spawnFn, env: {} });
   assert.deepEqual(calls[0].args, ["http://127.0.0.1:4388/session/abc?x=1&y=2"]);
-  assert.equal(calls[0].command, "xdg-open");
+  assert.equal(calls[0].command, "sensible-browser");
   assert.equal(calls[0].opts.shell, false);
-  assert.match(openCommand("http://localhost/", "win32")[0], /rundll32\.exe$/i);
+  assert.match(openCommand("http://localhost/", "win32", { env: {} })[0], /cmd\.exe$/i);
   assert.equal(openCommand("http://localhost/", "darwin")[0], "/usr/bin/open");
   for (const bad of ["https://evil.example/", "file:///etc/passwd", "http://10.0.0.1/", "javascript:alert(1)", "not a url"]) {
-    const r = await openUrl(bad, { platform: "linux", spawnFn });
+    const r = await openUrl(bad, { platform: "linux", spawnFn, env: {} });
     assert.equal(r.opened, false, bad);
   }
   assert.equal(calls.length, 1);
@@ -58,9 +58,11 @@ test("openUrl uses one argv item, never a shell, and only local URLs", async () 
     setImmediate(() => handlers.error?.(Object.assign(new Error("spawn xdg-open ENOENT"), { code: "ENOENT" })));
     return { once: (ev, fn) => { handlers[ev] = fn; }, unref() {} };
   };
-  assert.deepEqual(await openUrl("http://127.0.0.1:1/", { platform: "linux", spawnFn: failing }), { opened: false, reason: "xdg-open is not installed" });
+  const failed = await openUrl("http://127.0.0.1:1/", { platform: "linux", spawnFn: failing, env: {} });
+  assert.equal(failed.opened, false);
+  assert.match(failed.reason, /xdg-open is not installed/);
   const thrower = () => { throw new Error("EACCES"); };
-  assert.equal((await openUrl("http://127.0.0.1:1/", { platform: "linux", spawnFn: thrower })).opened, false);
+  assert.equal((await openUrl("http://127.0.0.1:1/", { platform: "linux", spawnFn: thrower, env: {} })).opened, false);
 });
 
 test("VERSION matches package.json (run scripts/write-version.js after a bump)", () => {

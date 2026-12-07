@@ -49,17 +49,11 @@ export function HelpPage() {
           </h2>
           <p className="text-muted">
             My AI Manager is run by one command, <code>see</code> (the older name <code>see-plan</code> still
-            works as an alias). There are two ways to start a piece of work:
+            works as an alias). To start a piece of work:
           </p>
           <ol className="list-decimal pl-5 text-fg">
             <li>
               Open the dashboard with <code>npm start</code>, or <code>see</code> with no arguments.
-            </li>
-            <li>
-              <strong>As a feature:</strong> write what you want in a file and run{' '}
-              <code>see feature start &lt;name&gt; --requirements &lt;file&gt;</code> in your project (add{' '}
-              <code>--with-claude</code> to start Claude too). The feature runs Plan → Interrogation →
-              Implementation → Verification and shows up on the dashboard.
             </li>
             <li>
               <strong>From Claude Code:</strong> ask Claude to run <code>see &lt;plan file&gt;</code>. The plan

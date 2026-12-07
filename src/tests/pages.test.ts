@@ -52,13 +52,13 @@ test('FE-11: the errors loader fetches the project list, counts and the active t
   }
 });
 
-test('FE-11: outside a project the errors loader loads only sessions', async () => {
+test('FE-11: outside a project the errors loader loads the error counts, then sessions', async () => {
   const stub = stubFetch(errorRoutes);
   try {
     await errorsLoader(new QueryClient(), {});
     assert.deepEqual(
       stub.calls.map((c) => c.url),
-      ['/api/projects?limit=50', '/api/claude-sessions?limit=75'],
+      ['/api/projects?limit=50', '/api/errors/summary', '/api/claude-sessions?limit=75'],
     );
   } finally {
     stub.restore();

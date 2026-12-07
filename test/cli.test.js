@@ -440,7 +440,7 @@ test("HOME_USAGE lists every flag", () => {
   }
 });
 
-test("status, stage, feature, and prune commands", async (t) => {
+test("status, stage, and prune commands", async (t) => {
   const { dir, env } = await mdEnv(t);
   const file = path.join(dir, "auth-interrogation.html");
   await fs.promises.writeFile(file, "<html><body>q</body></html>");
@@ -458,17 +458,6 @@ test("status, stage, feature, and prune commands", async (t) => {
   assert.equal((await json(["stage", file, "bogus"])).code, 1);
   assert.equal((await json(["stage", file])).out.session.stage, "verification");
 
-  const reqs = path.join(dir, "reqs.md");
-  await fs.promises.writeFile(reqs, "Users can log in.");
-  const started = await json(["feature", "start", "login", "--requirements", reqs, "--dir", dir]);
-  assert.equal(started.code, 0, JSON.stringify(started.out));
-  assert.equal(started.out.feature.current, "plan");
-  assert.deepEqual(started.out.feature.stages.map((s) => s.status), ["current", "locked", "locked", "locked"]);
-  assert.match(started.out.next_step, /--stage plan/);
-  const fs1 = await json(["feature", "status", "login"]);
-  assert.match(fs1.out.next_step, /Current stage: Plan/);
-  assert.equal((await json(["feature", "status", "nope"])).code, 1);
-
   await fs.promises.rm(file);
   const dry = await json(["prune", "--dry-run"]);
   assert.deepEqual(dry.out.removed.map((f) => path.basename(f)), ["auth-interrogation.html"]);
@@ -480,7 +469,7 @@ test("status, stage, feature, and prune commands", async (t) => {
 
   const help = fakeIo(env);
   await run(["--help"], help.io);
-  for (const cmd of ["status", "stage", "feature", "prune"]) assert.ok(help.stdout().includes(`see ${cmd}`), cmd);
+  for (const cmd of ["status", "stage", "prune"]) assert.ok(help.stdout().includes(`see ${cmd}`), cmd);
 });
 
 /** An env whose home and platform folders are all inside `root`, so paths, legacy folders and migrate are isolated. */

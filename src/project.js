@@ -5,14 +5,10 @@ import path from "node:path";
 /** A directory is a project root when it has one of these (D9). */
 export const PROJECT_MARKERS = [".git", path.join("docs", "superpowers"), ".superpowers"];
 
-/** Where a project's superpowers plans live, relative to its root. */
-export const PLANS_DIR = path.join("docs", "superpowers", "plans");
-
 const MAX_PLANS = 50;
 const TITLE_BYTES = 4096;
 const DATE_PREFIX = /^(\d{4})-(\d{2})-(\d{2})(?:[-_.]|$)/;
-const PLAN_MARKDOWN = /\.(md|markdown)$/i;
-const PLAN_HTML = /\.html?$/i;
+const PLAN_MARKDOWN = /\.md$/i;
 
 const exists = (p) => fs.promises.lstat(p).then(() => true, () => false);
 
@@ -104,45 +100,54 @@ async function titleOf(file, mtimeMs) {
 }
 
 /**
- * The superpowers plans directly in <root>/docs/superpowers/plans (D12): Markdown files, plus HTML files not
- * generated from a sibling Markdown file. Symlinks and folders are skipped. Newest "created" first (the
- * YYYY-MM-DD name prefix, else birth time, else mtime), capped at `limit` (at most 50).
- * Returns { items: [{ name, file, title, created_at, modified_at }], total }.
+ * The plans in the plan folders (P-plans): `.md` files directly in each folder (one level, no recursion).
+ * Symlinks and sub-folders are skipped; a missing folder is skipped and reported. Newest "created" first (the
+ * YYYY-MM-DD name prefix, else birth time, else mtime), capped at `limit` (at most 50). `planPaths` is a list of
+ * { raw, resolved } (resolvePlanPaths) or plain absolute paths.
+ * Returns { items: [{ name, file, dir, title, created_at, modified_at }], total, paths: [{ raw, resolved, exists }] }.
  */
-export async function listSuperpowersPlans(root, { limit = MAX_PLANS } = {}) {
-  const dir = path.join(root, PLANS_DIR);
-  let entries;
-  try {
-    entries = await fs.promises.readdir(dir, { withFileTypes: true });
-  } catch (e) {
-    if (e.code === "ENOENT" || e.code === "ENOTDIR") return { items: [], total: 0 };
-    throw e;
+export async function listPlans(planPaths, { limit = MAX_PLANS } = {}) {
+  const entries = (planPaths ?? []).map((p) => (typeof p === "string" ? { raw: p, resolved: p } : p));
+  const paths = [];
+  const found = [];
+  const seenFiles = new Set();
+  for (const { raw, resolved } of entries) {
+    let dirents = null;
+    try {
+      const st = await fs.promises.stat(resolved);
+      if (st.isDirectory()) dirents = await fs.promises.readdir(resolved, { withFileTypes: true });
+    } catch {}
+    paths.push({ raw, resolved, exists: Boolean(dirents) });
+    if (!dirents) continue;
+    const listed = await Promise.all(dirents.filter((d) => d.isFile() && PLAN_MARKDOWN.test(d.name)).map(async (d) => {
+      const file = path.join(resolved, d.name);
+      const st = await fs.promises.lstat(file).catch(() => null);
+      if (!st?.isFile()) return null;
+      const born = st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs;
+      return { name: d.name, file, dir: resolved, created: datePrefix(d.name) ?? new Date(born).toISOString(), born, mtimeMs: st.mtimeMs };
+    }));
+    for (const f of listed) {
+      if (!f) continue;
+      const k = process.platform === "win32" ? f.file.toLowerCase() : f.file;
+      if (seenFiles.has(k)) continue;
+      seenFiles.add(k);
+      found.push(f);
+    }
   }
-  const files = entries.filter((d) => d.isFile() && (PLAN_MARKDOWN.test(d.name) || PLAN_HTML.test(d.name))).map((d) => d.name);
-  const stems = new Set(files.filter((n) => PLAN_MARKDOWN.test(n)).map((n) => path.parse(n).name.toLowerCase()));
-  const plans = files.filter((n) => !PLAN_HTML.test(n) || !stems.has(path.parse(n).name.toLowerCase()));
-  const found = (await Promise.all(plans.map(async (name) => {
-    const file = path.join(dir, name);
-    const st = await fs.promises.lstat(file).catch(() => null);
-    if (!st?.isFile()) return null;
-    const born = st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs;
-    const created = datePrefix(name) ?? new Date(born).toISOString();
-    return { name, file, created, born, mtimeMs: st.mtimeMs };
-  }))).filter(Boolean);
-  found.sort((a, b) => b.created.localeCompare(a.created) || b.born - a.born || a.name.localeCompare(b.name));
+  found.sort((a, b) => b.created.localeCompare(a.created) || b.mtimeMs - a.mtimeMs || b.born - a.born || a.name.localeCompare(b.name));
   const capped = found.slice(0, Math.min(Math.max(1, limit), MAX_PLANS));
   const items = await Promise.all(capped.map(async (p) => ({
     name: p.name,
     file: p.file,
-    title: PLAN_MARKDOWN.test(p.name) ? await titleOf(p.file, p.mtimeMs) : "",
+    dir: p.dir,
+    title: await titleOf(p.file, p.mtimeMs),
     created_at: p.created,
     modified_at: new Date(p.mtimeMs).toISOString(),
   })));
-  return { items, total: Math.min(found.length, MAX_PLANS) };
+  return { items, total: Math.min(found.length, MAX_PLANS), paths };
 }
 
-/** A plain plan file name: no path separators, no "..", a plan extension. */
+/** A plain plan file name: no path separators, no "..", a .md extension. */
 export function isPlanFileName(name) {
-  return typeof name === "string" && name.length <= 255 && !/[\\/\0]/.test(name) && !name.includes("..") &&
-    (PLAN_MARKDOWN.test(name) || PLAN_HTML.test(name));
+  return typeof name === "string" && name.length <= 255 && !/[\\/\0]/.test(name) && !name.includes("..") && PLAN_MARKDOWN.test(name);
 }

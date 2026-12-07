@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { Suspense, useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { findProject, resolveTab, tabsFor, TAB_CONTEXT, type TabId } from '../../lib/errors-tabs';
+import {
+  findProject,
+  hasNoErrors,
+  resolveTab,
+  tabsFor,
+  TAB_CONTEXT,
+  type TabId,
+} from '../../lib/errors-tabs';
 import { sessionHref } from '../../lib/format';
 import { SESSION_FILTERS } from '../../lib/logs';
 import { errorsQuery, plansQuery, projectsQuery, sessionsQuery, summaryQuery } from '../../lib/queries';
@@ -16,6 +23,7 @@ import { SkeletonRows } from '../shared/Skeleton';
 import { StatusLine } from '../shared/StatusLine';
 import { ErrorsTable } from './ErrorsTable';
 import { PlansTable, SessionsTable } from './ListTables';
+import { PlanPathsPanel } from './PlanPathsPanel';
 import { RateDialog } from './RateDialog';
 
 const route = getRouteApi('/errors');
@@ -53,7 +61,7 @@ function emptyText(tab: TabId, project?: string): ReactNode {
         </>
       );
     case 'plans':
-      return 'No superpowers plans in this project yet. Files in docs/superpowers/plans/ show up here.';
+      return 'No plans found yet. Plan files in the folders above show up here.';
     case 'sessions':
       return 'No Claude sessions found in ~/.claude/projects. Sessions appear here once you run Claude Code on this computer.';
   }
@@ -140,8 +148,11 @@ function PlansPanel({ project, report }: { project: ProjectView; report: Report 
     (plan: PlanItem) => open.mutate({ intent: 'open-plan', project: project.key, name: plan.name }),
     [open, project.key],
   );
-  if (data.items.length === 0) return <p className="py-6 text-muted">{emptyText('plans')}</p>;
-  return <PlansTable items={data.items} onOpen={onOpen} busy={open.isPending} />;
+  return data.items.length === 0 ? (
+    <p className="py-6 text-muted">{emptyText('plans')}</p>
+  ) : (
+    <PlansTable items={data.items} onOpen={onOpen} busy={open.isPending} />
+  );
 }
 
 const STAGE_OPTIONS: readonly FilterOption[] = SESSION_FILTERS;
@@ -228,8 +239,9 @@ function Scope({
 }
 
 /**
- * The tabbed error-log view at /errors. With a project (D10): session errors, plan errors, the project's
- * superpowers plans and recent Claude sessions. Without one (D13): only the Sessions tab.
+ * The tabbed error-log view at /errors. With a project (D10): session errors, plan errors, the plans in the
+ * plan folders and recent Claude sessions. Without one (D13): only the Sessions tab. With no logged errors at
+ * all: only "No error logs" (and the Plans tab in a project).
  */
 export function ErrorsPage() {
   const search = route.useSearch();
@@ -237,9 +249,10 @@ export function ErrorsPage() {
   const queryClient = useQueryClient();
   const { data: projectList } = useSuspenseQuery(projectsQuery());
   const project = findProject(projectList.projects, search.project);
-  const tabs = tabsFor(project);
-  const active = resolveTab(search.tab, project);
-  const summary = useQuery({ ...summaryQuery(project?.key ?? ''), enabled: Boolean(project) });
+  const summary = useQuery(summaryQuery(project?.key ?? ''));
+  const noErrors = hasNoErrors(summary.data);
+  const tabs = tabsFor(project, noErrors);
+  const active = resolveTab(search.tab, project, noErrors);
   const sessionCount = useQuery({
     ...sessionsQuery({ q: search.q, filter: search.filter }),
     enabled: active === 'sessions',
@@ -316,47 +329,50 @@ export function ErrorsPage() {
     return typeof n === 'number' ? `(${n})` : '';
   };
 
-  const title = project ? 'Error logs' : 'Recent sessions';
+  const title = project || noErrors ? 'Error logs' : 'Recent sessions';
   const asked = Boolean(search.project);
 
   return (
     <>
-      <title>
-        {project ? `Error logs · ${project.name} · My AI Manager` : 'Recent sessions · My AI Manager'}
-      </title>
+      <title>{project ? `Error logs · ${project.name} · My AI Manager` : `${title} · My AI Manager`}</title>
       <PageHeader title={title} claudeProject={project?.key} errorsProject={search.project} />
-      <Scope
-        project={project}
-        recent={project ? [] : projectList.projects.slice(0, 5)}
-        unknown={asked && !project}
-      />
+      {noErrors && !project ? null : (
+        <Scope
+          project={project}
+          recent={project ? [] : projectList.projects.slice(0, 5)}
+          unknown={asked && !project}
+        />
+      )}
       <StatusLine message={status.text} isError={status.isError} />
       <main className="px-6 pb-12">
-        <div
-          role="tablist"
-          aria-label={project ? 'Error log views' : 'Sessions'}
-          className="flex flex-wrap gap-1 border-b border-line"
-        >
-          {tabs.map((t, i) => (
-            <button
-              key={t.id}
-              ref={(el) => {
-                tabRefs.current[i] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`tab-${t.id}`}
-              aria-controls={`panel-${t.id}`}
-              aria-selected={t.id === active}
-              tabIndex={t.id === active ? 0 : -1}
-              onClick={() => select(t.id)}
-              onKeyDown={(event) => onTabKey(event, i)}
-              className={`border-b-2 px-4 py-2 font-medium focus-visible:outline-2 focus-visible:outline-accent ${t.id === active ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'}`}
-            >
-              {t.title} <span className="text-xs">{count(t.id)}</span>
-            </button>
-          ))}
-        </div>
+        {noErrors ? <p className="py-4 text-fg">No error logs. Errors from your sessions and plans will show up here.</p> : null}
+        {tabs.length === 0 ? null : (
+          <div
+            role="tablist"
+            aria-label={project ? 'Error log views' : 'Sessions'}
+            className="flex flex-wrap gap-1 border-b border-line"
+          >
+            {tabs.map((t, i) => (
+              <button
+                key={t.id}
+                ref={(el) => {
+                  tabRefs.current[i] = el;
+                }}
+                type="button"
+                role="tab"
+                id={`tab-${t.id}`}
+                aria-controls={`panel-${t.id}`}
+                aria-selected={t.id === active}
+                tabIndex={t.id === active ? 0 : -1}
+                onClick={() => select(t.id)}
+                onKeyDown={(event) => onTabKey(event, i)}
+                className={`border-b-2 px-4 py-2 font-medium focus-visible:outline-2 focus-visible:outline-accent ${t.id === active ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'}`}
+              >
+                {t.title} <span className="text-xs">{count(t.id)}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {tabs.map((t) => (
           <section
             key={t.id}
@@ -370,7 +386,12 @@ export function ErrorsPage() {
             <h2 className="sr-only">{t.title}</h2>
             {t.id === active ? (
               <Suspense fallback={<SkeletonRows label={`Loading ${t.title.toLowerCase()}…`} />}>
-                {t.id === 'plans' && project ? <PlansPanel project={project} report={report} /> : null}
+                {t.id === 'plans' && project ? (
+                  <>
+                    <PlanPathsPanel />
+                    <PlansPanel project={project} report={report} />
+                  </>
+                ) : null}
                 {t.id === 'sessions' ? <SessionsPanel /> : null}
                 {t.id === 'session-errors' || t.id === 'plan-errors' ? (
                   <ErrorsPanel tab={t.id} onRate={onRate} report={report} />

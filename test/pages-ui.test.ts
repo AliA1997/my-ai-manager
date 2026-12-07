@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderRoute, stubFetch } from '../src/tests/helpers.tsx';
 
-const empty = { 'GET /api/sessions': { sessions: [], workflows: [] } };
+const empty = { 'GET /api/sessions': { sessions: [] } };
 
 test('pages: the header uses in-app links, marks the current tab on filtered URLs, and keeps sign-out apart', async () => {
   const stub = stubFetch({ ...empty, 'GET /api/help': { version: '9.9.9', usage: 'see stop' } });
@@ -51,7 +51,7 @@ test('pages: the empty dashboard shows one onboarding message linking to Help, a
     assert.match(html, /Start your first piece of work/);
     assert.match(html, /href="\/help"/);
     assert.match(html, /<details[^>]*>\s*<summary/);
-    assert.ok(html.indexOf('features-title') < html.indexOf('Overview'), 'features lead, overview follows');
+    assert.ok(html.indexOf('sessions-title') < html.indexOf('Overview'), 'sessions lead, overview follows');
   } finally {
     stub.restore();
   }
@@ -65,8 +65,7 @@ test('pages: the Help page explains the dashboard with anchors, severities and t
       assert.ok(html.includes(`id="${id}"`), id);
     assert.match(html, /Send to IT/);
     assert.ok(html.includes('Session Error Logs') && html.includes('Plan Error Logs'), 'the real tab names');
-    assert.ok(html.includes('see feature start &lt;name&gt; --requirements &lt;file&gt;'));
-    assert.doesNotMatch(html, /New feature/);
+    assert.ok(html.includes('see &lt;plan file&gt;'));
     assert.match(html, /Ctrl/);
     assert.equal(html.split('see-plan').length - 1, 1, 'the see-plan alias is mentioned once');
   } finally {

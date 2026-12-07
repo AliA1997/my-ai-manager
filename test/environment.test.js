@@ -99,7 +99,7 @@ test("launchClaude: headless picks copy, tmux opens a detached window, off refus
   assert.equal(calls.length, 0);
 
   const tm = detectEnvironment({ env: FIXTURES["tmux over SSH"].env, platform: "linux", exists: none });
-  const t = await launchClaude({ file: "/r/auth.plan.md", cwd: "/r", sessionId: ID, environment: tm, feature: "auth" }, { platform: "linux", spawnFn: fakeSpawn(calls), findClaude: find });
+  const t = await launchClaude({ file: "/r/auth.plan.md", cwd: "/r", sessionId: ID, environment: tm }, { platform: "linux", spawnFn: fakeSpawn(calls), findClaude: find });
   assert.deepEqual([t.mode, t.tmux_window], ["tmux", "see-plan-auth"]);
   assert.equal(calls[0].command, "tmux");
   assert.ok(calls[0].args.includes("-d"), "detached: it never takes focus");

@@ -78,7 +78,10 @@ export const ArtifactFrame = memo(function ArtifactFrame() {
   // side that way; any other page keeps seeing the system's own.
   const markdown = s.outputs.find((o) => o.id === s.currentOutput)?.kind === 'markdown';
   return (
-    <main className="flex h-[70vh] min-w-0 flex-none flex-col md:h-auto md:flex-1" aria-label="Artifact under review">
+    <main
+      className="flex h-[70vh] min-w-0 flex-none flex-col md:h-auto md:flex-1"
+      aria-label="Artifact under review"
+    >
       {viewing ? (
         <div
           role="status"

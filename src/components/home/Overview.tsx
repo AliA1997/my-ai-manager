@@ -92,18 +92,14 @@ const PlansPanel = memo(function PlansPanel() {
       {!projects && !isError ? empty('Loading the plans of your projects…') : null}
       {projects && rows.length === 0
         ? empty(
-            'No plans yet. Plans appear when a project has files in docs/superpowers/plans/, or you run see <plan file> in it.',
+            'No plans yet. Plans appear when a plan folder has files (set the folders under Error Logs › Plans), or you run see <plan file>.',
           )
         : null}
       <ul className="flex flex-col gap-2">
         {rows.map(({ project, plan }) => (
           <li key={`${project}:${plan.name}`} className="text-sm">
             {plan.review_key ? (
-              <Link
-                to="/session/$key"
-                params={{ key: plan.review_key }}
-                className={`${linkClass} break-all`}
-              >
+              <Link to="/session/$key" params={{ key: plan.review_key }} className={`${linkClass} break-all`}>
                 {plan.title || basename(plan.name)}
               </Link>
             ) : (
@@ -173,15 +169,13 @@ const NotificationsPanel = memo(function NotificationsPanel() {
   );
 });
 
-/** Errors, plans and notifications at a glance, folded away under the features and sessions until opened. */
+/** Errors, plans and notifications at a glance, folded away under the sessions until opened. */
 export const Overview = memo(function Overview({ open = false }: { open?: boolean }) {
   return (
     <details open={open} className="group mx-6 mb-12 rounded-lg border border-line">
       <summary className="cursor-pointer px-3 py-2 font-semibold text-fg focus-visible:outline-2 focus-visible:outline-accent">
         <h2 className="inline text-lg">Overview</h2>{' '}
-        <span className="text-sm font-normal text-muted">
-          newest errors, plans and notifications
-        </span>
+        <span className="text-sm font-normal text-muted">newest errors, plans and notifications</span>
       </summary>
       <div className="grid gap-4 p-3 lg:grid-cols-3">
         <ErrorsPanel />

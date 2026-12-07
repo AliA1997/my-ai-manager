@@ -15,7 +15,7 @@ import { rootRoute } from './__root';
 const SESSION_KEY = /^[0-9a-f]{16}$/;
 
 /**
- * The route loader: waits only for the features and sessions (FE-11, UX-2). The overview panels (errors, plans,
+ * The route loader: waits only for the sessions (FE-11, UX-2). The overview panels (errors, plans,
  * notifications) start loading alongside and fill in later; one that fails only leaves its own panel empty.
  */
 export async function loader(queryClient: QueryClient): Promise<void> {

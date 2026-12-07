@@ -6,6 +6,26 @@
 
 The rest of the 2026-11-03 plan (`docs/superpowers/plans/2026-11-03-logs-sessions-plans-fixes.md`, Tasks 2–4): log hand-off, session management and plan management. Its stage inference for plan folders and its Claude-session cache shipped early (0.3.0, and again in 3.2.0).
 
+## [4.0.0] - 2026-12-06
+
+see opens only your browser, Features are gone, and plans come from folders you choose.
+
+### Breaking
+- **Features removed:** `see feature start|status`, `--requirements`, the dashboard Features column, the stage bar (Start next stage, Skip to next stage), `/api/workflows*` and `npm run smoke:workflow` are gone. Sessions keep their stage labels.
+- **Plans come from plan folders**, not `docs/superpowers/plans`. The default is the Downloads folder of the system see was started on. Only `.md` plans are listed.
+
+### Added
+- **Plan folders** (`planPaths` in `config.json`, or `MY_LAVISH_PLAN_PATHS`): add, remove and browse folders on Error logs › Plans. A missing folder shows **Browse…**; a help popover explains the default; **Use Linux default path** picks the WSL distro's Downloads when see was started on Windows. The choice is saved across restarts.
+- **Folder picker** (`GET /api/folders`): folders only, under home, drive roots and `WSL: <distro>`. Saving plan folders (`PUT /api/plan-paths`) is accepted only from 127.0.0.1.
+
+### Changed
+- **Opening the page never opens File Explorer:** Windows uses `start`, then `rundll32`; Linux and WSL try `wslview`, `$BROWSER`, `sensible-browser`, `x-www-browser`, `xdg-open`. If none works, see prints the link.
+- **Error logs with no errors** show only a "No error logs" message, without the recent sessions list.
+
+### Fixed
+- `src/version.js` matches `package.json` again.
+- The model picker field uses the 3:1 contrast border.
+
 ## [3.5.0] - 2026-12-05
 
 Claude uses Haiku by default, you can pick the model, usage counts tokens only, and End session only ends.

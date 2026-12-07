@@ -49,16 +49,16 @@ export function isClaudeSessionId(id) {
 
 const STAGE_TITLES = { plan: "Plan", interrogation: "Interrogation", implementation: "Implementation", verification: "Verification" };
 
-/** `[see · <feature> · <Stage>]`: Claude titles sessions by their first prompt, so the label shows in session lists. */
-export function launchLabel({ file, feature, stage }) {
-  const name = feature || String(file).split(/[\\/]/).pop().replace(/\.(plan\.)?(md|markdown|html?)$/i, "");
+/** `[see · <file name> · <Stage>]`: Claude titles sessions by their first prompt, so the label shows in session lists. */
+export function launchLabel({ file, stage }) {
+  const name = String(file).split(/[\\/]/).pop().replace(/\.(plan\.)?(md|markdown|html?)$/i, "");
   return `[see · ${name} · ${STAGE_TITLES[stage] ?? "Review"}]`;
 }
 
-export function buildPrompt({ file, feature, stage, instructions }) {
+export function buildPrompt({ file, stage, instructions }) {
   // The raw path: Claude may run the poll in Git Bash or PowerShell, which quote differently.
   return (
-    `${launchLabel({ file, feature, stage })} This is a My AI Manager ${stage ? `${STAGE_TITLES[stage] ?? stage} stage` : "review session"} for the file ${file}. ` +
+    `${launchLabel({ file, stage })} This is a My AI Manager ${stage ? `${STAGE_TITLES[stage] ?? stage} stage` : "review session"} for the file ${file}. ` +
     (instructions ? `${instructions} ` : "") +
     `Run see poll on that file${stage ? ` with --stage ${stage}` : ""} (quote the path for your shell) and follow its next_step. ` +
     "The poll returns about every 1:50 with reconnect: true; run it again right away, without replying to the user. " +
@@ -307,7 +307,7 @@ export async function findRepoRoot(dir) {
  * and "copy" carries a command for the user to paste.
  */
 export async function launchClaude(
-  { file, cwd, sessionId, resume = false, prompt, feature, environment = null, config = {}, model: requested },
+  { file, cwd, sessionId, resume = false, prompt, environment = null, config = {}, model: requested },
   { spawnFn = spawn, platform = process.platform, findClaude: find = findClaude, which, tmpDir } = {},
 ) {
   if (!["win32", "darwin", "linux"].includes(platform)) {
@@ -323,7 +323,7 @@ export async function launchClaude(
   let text = prompt ?? buildPrompt({ file });
   // Never hand claude.cmd the prompt as an argument: cmd.exe would run & | % in a file name as syntax.
   if (platform === "win32" && isCmdShim(claudePath)) {
-    text = await promptViaFile(text, { label: launchLabel({ file, feature }), ...(tmpDir ? { dir: tmpDir } : {}) });
+    text = await promptViaFile(text, { label: launchLabel({ file }), ...(tmpDir ? { dir: tmpDir } : {}) });
   }
   const copy = (why) => ({
     mode: "copy", strategy: "copy", strategy_reasons: why ? [...reasons, why] : reasons,
@@ -331,7 +331,7 @@ export async function launchClaude(
   });
   if (strategy === "copy") return copy();
   if (strategy === "tmux") {
-    const t = buildTmuxLaunch({ argv: [claudePath, "--model", model, flag, sessionId, text], name: feature || launchLabel({ file }).split(" · ")[1], cwd, socket: environment?.tmux_socket ?? null, inTmux: Boolean(environment?.tmux) });
+    const t = buildTmuxLaunch({ argv: [claudePath, "--model", model, flag, sessionId, text], name: launchLabel({ file }).split(" · ")[1], cwd, socket: environment?.tmux_socket ?? null, inTmux: Boolean(environment?.tmux) });
     const ok = await spawnChecked(spawnFn, t.command, t.args, { cwd, env: process.env, detached: true, stdio: "ignore" });
     if (!ok.spawned) return copy(`tmux could not start: ${ok.reason}`);
     return { mode: "tmux", strategy: "tmux", strategy_reasons: reasons, tmux_window: t.window };

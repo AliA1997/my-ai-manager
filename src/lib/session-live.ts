@@ -1,12 +1,4 @@
-import {
-  isStage,
-  parseWorkflow,
-  type ChatEntry,
-  type NextStage,
-  type OutputInfo,
-  type Presence,
-  type WorkflowView,
-} from './session';
+import { isStage, type ChatEntry, type OutputInfo, type Presence } from './session';
 import type { Stage } from './types';
 
 /**
@@ -26,8 +18,6 @@ export type LiveState = {
   reloads: Record<string, number>;
   ended: { by: string | null } | null;
   stage: { stage: Stage | null; source: string | null } | null;
-  workflow: WorkflowView | null;
-  nextStage: NextStage | null;
   claudeSessionId: string | null;
   /** Tokens the headless Claude turns used, pushed after each turn. */
   usage: { total: TurnTotals; last: TurnTotals | null } | null;
@@ -44,7 +34,15 @@ export type TurnTotals = {
   cache_read_input_tokens: number;
   turns?: number;
   /** The same counts per model id. */
-  models?: Record<string, { input_tokens: number; output_tokens: number; cache_creation_input_tokens: number; cache_read_input_tokens: number }>;
+  models?: Record<
+    string,
+    {
+      input_tokens: number;
+      output_tokens: number;
+      cache_creation_input_tokens: number;
+      cache_read_input_tokens: number;
+    }
+  >;
 };
 
 export type LiveConnection = {
@@ -52,7 +50,7 @@ export type LiveConnection = {
   lastMessageAt: number | null;
 };
 
-export type LiveBase = { workflow: WorkflowView | null; baseUrl: string };
+export type LiveBase = { baseUrl: string };
 
 const noPresence: Presence = {
   listening: false,
@@ -71,8 +69,6 @@ export const initialLive: LiveState = {
   reloads: {},
   ended: null,
   stage: null,
-  workflow: null,
-  nextStage: null,
   claudeSessionId: null,
   usage: null,
   agentError: null,
@@ -97,15 +93,30 @@ function parseOutputs(raw: unknown): OutputInfo[] | null {
 }
 
 /** Folds one message into the live state. Unknown or malformed messages change nothing. */
-export function applyEvent(prev: LiveState, msg: unknown, base: LiveBase): LiveState {
+// The base is kept in the signature for callers and tests; no event needs it now.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function applyEvent(prev: LiveState, msg: unknown, _base: LiveBase): LiveState {
   if (!isRecord(msg)) return prev;
   switch (msg.type) {
     case 'usage':
       return isRecord(msg.total)
-        ? { ...prev, usage: { total: msg.total as TurnTotals, last: isRecord(msg.last) ? (msg.last as TurnTotals) : null }, agentError: null }
+        ? {
+            ...prev,
+            usage: {
+              total: msg.total as TurnTotals,
+              last: isRecord(msg.last) ? (msg.last as TurnTotals) : null,
+            },
+            agentError: null,
+          }
         : prev;
     case 'agent-error':
-      return { ...prev, agentError: { code: text(msg.code) ?? 'CLAUDE_FAILED', message: text(msg.message) ?? 'Claude failed' } };
+      return {
+        ...prev,
+        agentError: {
+          code: text(msg.code) ?? 'CLAUDE_FAILED',
+          message: text(msg.message) ?? 'Claude failed',
+        },
+      };
     case 'chat':
       return Array.isArray(msg.chat) ? { ...prev, chat: msg.chat.filter(isRecord) } : prev;
     case 'presence':
@@ -123,9 +134,10 @@ export function applyEvent(prev: LiveState, msg: unknown, base: LiveBase): LiveS
       const list = parseOutputs(msg.outputs);
       if (!list) return prev;
       // A connect snapshot (snapshot:true) is the server's whole state: nothing was "added" by it.
-      const added = msg.snapshot !== true && Array.isArray(msg.added)
-        ? msg.added.filter((a): a is string => typeof a === 'string')
-        : [];
+      const added =
+        msg.snapshot !== true && Array.isArray(msg.added)
+          ? msg.added.filter((a): a is string => typeof a === 'string')
+          : [];
       // Each output's revision rides along. A snapshot is authoritative; a plain update never goes backwards.
       const revisions = { ...prev.revisions };
       for (const o of list) {
@@ -152,48 +164,9 @@ export function applyEvent(prev: LiveState, msg: unknown, base: LiveBase): LiveS
       return text(msg.id) ? { ...prev, claudeSessionId: text(msg.id) } : prev;
     case 'stage':
       return { ...prev, stage: { stage: isStage(msg.stage) ? msg.stage : null, source: text(msg.source) } };
-    case 'stage-ready': {
-      const current = prev.workflow ?? base.workflow;
-      const next = text(msg.next);
-      let workflow = current;
-      if (current && next && isStage(next)) {
-        const known = current.stages[next];
-        workflow = {
-          ...current,
-          current: next,
-          stages: known
-            ? {
-                ...current.stages,
-                [next]: { ...known, status: 'current', url: text(msg.next_url) ?? known.url },
-              }
-            : current.stages,
-        };
-      }
-      return { ...prev, workflow, nextStage: nextStageOf(msg) };
-    }
-    case 'workflow': {
-      // From the page's own actions (skip, decision): a workflow answer and maybe the next stage.
-      const workflow = parseWorkflow(msg.workflow, base.baseUrl);
-      return {
-        ...prev,
-        workflow: workflow ?? prev.workflow,
-        nextStage: isRecord(msg.nextStage) ? nextStageOf(msg.nextStage) : prev.nextStage,
-      };
-    }
     default:
       return prev;
   }
-}
-
-function nextStageOf(msg: Record<string, unknown>): NextStage {
-  return {
-    from: text(msg.from),
-    next: text(msg.next),
-    next_url: text(msg.next_url),
-    next_key: text(msg.next_key),
-    skipped: msg.skipped === true,
-    reopened: msg.reopened === true,
-  };
 }
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 5000];
@@ -232,7 +205,8 @@ export function createLiveStore(
   base: LiveBase,
   hooks: LiveHooks | ((msg: unknown, state: LiveState) => void) = {},
 ): LiveStore {
-  const { onEvent, onReconnect } = typeof hooks === 'function' ? { onEvent: hooks, onReconnect: undefined } : hooks;
+  const { onEvent, onReconnect } =
+    typeof hooks === 'function' ? { onEvent: hooks, onReconnect: undefined } : hooks;
   let state = initialLive;
   let socket: WebSocket | null = null;
   let reconnect: ReturnType<typeof setTimeout> | null = null;

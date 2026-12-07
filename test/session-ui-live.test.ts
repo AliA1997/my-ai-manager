@@ -11,7 +11,7 @@ import {
 } from '../src/lib/session-live.ts';
 import { isTypingTarget, lostConnectionText } from '../src/lib/session-ui.ts';
 
-const base = { workflow: null, baseUrl: '' };
+const base = { baseUrl: '' };
 
 test('an outputs snapshot never moves a revision backwards', () => {
   let s = applyEvent(initialLive, { type: 'revision', output: 'main', revision: 5 }, base);

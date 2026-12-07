@@ -74,7 +74,7 @@ export function pineconeSettings(env = process.env) {
   return { ...base, on: true, apiKey, why: "PINECONE_API_KEY is set and USE_PINECONE=true" };
 }
 
-/** The feature flag for similar-error search: off unless USE_ERROR_SEARCH=true, or Pinecone is switched on (it needs search). */
+/** The switch for similar-error search: off unless USE_ERROR_SEARCH=true, or Pinecone is switched on (it needs search). */
 export function errorSearchEnabled(env = process.env) {
   const on = (name) => String(env[name] ?? "").trim().toLowerCase() === "true";
   return on("USE_ERROR_SEARCH") || on("USE_PINECONE");

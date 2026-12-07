@@ -10,7 +10,7 @@
 
 - [ ] `npm run typecheck && npm run lint && npm run format:check` pass
 - [ ] `npm test` passes
-- [ ] `npm run smoke` passes (and `npm run smoke:workflow` if stages changed)
+- [ ] `npm run smoke` passes
 - [ ] UI change: `npm run build:app && npm run test:ux` passes, and the [UX rubric](../docs/conventions/UX-RUBRIC.md) scores 28/30 or more with no failed gate
 - [ ] Follows [STANDARDS.md](../docs/conventions/STANDARDS.md); rule IDs cited where relevant
 - [ ] CHANGELOG.md has a line under `## [Unreleased]` for any user-visible change
