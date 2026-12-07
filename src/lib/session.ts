@@ -9,7 +9,7 @@ export const ALLOW_RULE = '"Bash(see:*)"';
 export const STUCK_AFTER_MS = 45_000; // a launched Claude that has not polled by now needs the user's help
 export const SESSION_KEY = /^[0-9a-f]{16}$/;
 
-/** What the person can pick as having stood out in a session (the same ids src/stages.js accepts). */
+/** What the person can pick as having stood out in a session (the same ids src/session-stage.js accepts). */
 export const FEEDBACK_CATEGORIES = [
   { value: 'wrong-direction', title: 'Wrong direction' },
   { value: 'too-slow', title: 'Too slow' },
@@ -28,14 +28,6 @@ export type ChatEntry = {
 };
 export type HistoryRound = { ended_at: string | null; ended_by: string | null; chat: ChatEntry[] };
 export type OutputInfo = { id: string; file: string; kind: string; revision: number };
-export type WorkflowStageView = { status: string; url: string | null; key: string | null };
-export type WorkflowView = {
-  id: string;
-  name: string;
-  current: Stage | null;
-  stages: Partial<Record<Stage, WorkflowStageView>>;
-};
-
 /** What /api/:key/page answers: the session as the review page starts out. */
 export type SessionPage = {
   key: string;
@@ -52,7 +44,6 @@ export type SessionPage = {
   decision: string | null;
   poll_command: string;
   history: HistoryRound[];
-  workflow: WorkflowView | null;
   artifact_base: string;
   outputs: OutputInfo[];
 };
@@ -159,31 +150,8 @@ export function parsePage(raw: unknown): SessionPage {
       ended_by: typeof h.ended_by === 'string' ? h.ended_by : null,
       chat: chatOf(h.chat),
     })),
-    workflow: parseWorkflow(raw.workflow),
     artifact_base: typeof raw.artifact_base === 'string' ? raw.artifact_base : '',
     outputs: outputs.length ? outputs : [{ id: 'main', file: '', kind: 'html', revision }],
-  };
-}
-
-/** A workflow from the page data or from an API answer; `base` builds the stage links the server omits. */
-export function parseWorkflow(raw: unknown, base = ''): WorkflowView | null {
-  if (!isRecord(raw) || typeof raw.id !== 'string') return null;
-  const stages: WorkflowView['stages'] = {};
-  const given = isRecord(raw.stages) ? raw.stages : {};
-  for (const s of STAGES) {
-    const st = isRecord(given[s]) ? given[s] : {};
-    const key = typeof st.key === 'string' ? st.key : null;
-    stages[s] = {
-      status: String(st.status ?? 'locked'),
-      key,
-      url: typeof st.url === 'string' ? st.url : key ? `${base}/session/${key}` : null,
-    };
-  }
-  return {
-    id: raw.id,
-    name: String(raw.name ?? ''),
-    current: isStage(raw.current) ? raw.current : null,
-    stages,
   };
 }
 
@@ -438,28 +406,7 @@ export function connectionButtons(
   };
 }
 
-// ---- stages and the next stage ---------------------------------------------
-
-export type NextStage = {
-  from?: string | null;
-  next: string | null;
-  next_url?: string | null;
-  next_key?: string | null;
-  skipped?: boolean;
-  reopened?: boolean;
-};
-
-export function nextStageView(msg: NextStage): { text: string; go: string | null } {
-  if (!msg.next) return { text: 'Every stage of this feature is finished.', go: null };
-  const from = (isStage(msg.from) && STAGE_TITLES[msg.from]) || 'Stage';
-  const to = (isStage(msg.next) && STAGE_TITLES[msg.next]) || msg.next;
-  return {
-    text: msg.reopened
-      ? `Verification sent work back. ${to} is open again with your issues queued.`
-      : `${from}${msg.skipped ? ' skipped.' : ' approved.'} ${to} is ready.`,
-    go: msg.reopened ? `Open ${to} →` : `Start ${to} →`,
-  };
-}
+// ---- stages ---------------------------------------------
 
 export function approveLabel(stage: Stage | null): string {
   return stage === 'verification'
@@ -467,6 +414,6 @@ export function approveLabel(stage: Stage | null): string {
     : `Approve ${stage ? STAGE_TITLES[stage].toLowerCase() : 'plan'}`;
 }
 
-/** The label of the agent-sent "stage" is from text, path or the workflow: the person is asked to confirm it. */
+/** The label of the agent-sent "stage" is inferred (not a flag or the person's choice): the person is asked to confirm it. */
 export const isInferred = (stage: Stage | null, source: string | null): boolean =>
-  Boolean(stage) && (source === 'text' || source === 'path' || source === 'workflow');
+  Boolean(stage) && source !== null && source !== 'flag' && source !== 'human';

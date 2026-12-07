@@ -171,8 +171,7 @@ export const ClaudeLogTab = memo(function ClaudeLogTab() {
   // A new node each time the count changes, so this runs once per poll that added entries.
   const followBottom = useCallback(
     (node: HTMLDivElement | null) => {
-      if (node && data?.stick && data.entries.length > 0 && !pickerOpen)
-        scrollPanelToEnd(node);
+      if (node && data?.stick && data.entries.length > 0 && !pickerOpen) scrollPanelToEnd(node);
     },
     [data?.stick, data?.entries.length, pickerOpen],
   );

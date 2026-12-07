@@ -11,7 +11,7 @@ import { ProblemPage, rootRoute } from './__root';
 const isClaudeSession = (id: string): boolean =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
 
-/** The route loader: loads the session, with its chat, stage, workflow and outputs, before the page shows (FE-11). */
+/** The route loader: loads the session, with its chat, stage and outputs, before the page shows (FE-11). */
 export async function loader(queryClient: QueryClient, key: string): Promise<void> {
   await queryClient.ensureQueryData(sessionPageQuery(key));
   void queryClient.prefetchQuery(claudeStatusQuery(key)); // the page works without it
@@ -33,7 +33,6 @@ export type SessionAction =
       model?: string;
     }
   | { intent: 'feedback'; key: string; rating: 'up' | 'down'; categories: string[]; text: string }
-  | { intent: 'skip-stage'; key: string; workflowId: string }
   | { intent: 'connect'; key: string; resume: boolean }
   | { intent: 'connect-cancel'; key: string }
   | { intent: 'attach-claude'; key: string; id: string }
@@ -107,14 +106,6 @@ export async function action(input: SessionAction): Promise<SessionResult> {
       });
       return Array.isArray(body.chat) ? { chat: body.chat.filter(isRecord) } : {};
     }
-    case 'skip-stage':
-      return {
-        body: await sendJson<Record<string, unknown>>(
-          `/api/workflows/${encodeURIComponent(input.workflowId)}/skip`,
-          'POST',
-          {},
-        ),
-      };
     case 'connect':
       return {
         body: await sendJson<Record<string, unknown>>(

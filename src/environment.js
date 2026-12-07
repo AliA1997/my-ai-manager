@@ -49,7 +49,7 @@ function readSmall(file) {
   }
 }
 
-/** A browser can be opened: a desktop, or WSL (through wslview / explorer.exe on the Windows side). */
+/** A browser can be opened: a desktop, or WSL (through wslview or a Linux browser launcher). */
 export function canOpenBrowser(environment) {
   return Boolean(environment?.gui || (environment?.wsl && !environment?.remote && !environment?.ci));
 }

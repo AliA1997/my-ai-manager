@@ -16,7 +16,6 @@ import { DecisionBar } from './DecisionBar';
 import { FeedbackDialog } from './FeedbackDialog';
 import { PanelHeader } from './PanelHeader';
 import { SessionContext, useSession, useSessionContext } from './useSession';
-import { NextStageNotice, WorkflowBar } from './WorkflowBar';
 
 const route = getRouteApi('/session/$key');
 
@@ -171,8 +170,6 @@ function Review({ baseUrl }: { baseUrl: string }) {
             <LostConnectionBanner />
             <ConnectionCard onViewLog={() => s.selectTab('log')} onFeedback={openFeedback} copy={copy} />
             <UsageCard />
-            <WorkflowBar />
-            <NextStageNotice />
             <EndedBanner />
             <QueuedNotes />
             <Tabs />

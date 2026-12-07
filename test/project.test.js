@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { datePrefix, findProjectRoot, isPlanFileName, isProjectRoot, listSuperpowersPlans } from "../src/project.js";
+import { datePrefix, findProjectRoot, isPlanFileName, isProjectRoot, listPlans } from "../src/project.js";
 import { getProject, listProjects, MAX_PROJECTS, registerProject } from "../src/project-store.js";
 import { SessionStore, sessionKey } from "../src/session-store.js";
 
@@ -49,7 +49,7 @@ test("D9: the nearest folder with .git, docs/superpowers or .superpowers is the 
   assert.equal(await findProjectRoot(path.join(home, "missing"), { home }), null);
 });
 
-test("D12: plans are the Markdown (and hand-written HTML) files in docs/superpowers/plans, newest created first", async (t) => {
+test("listPlans: only .md files directly in each plan folder, newest created first; missing folders reported", async (t) => {
   const root = await tmpDir(t);
   const dir = path.join(root, "docs", "superpowers", "plans");
   await mkdir(path.join(dir, "archive"));
@@ -66,20 +66,29 @@ test("D12: plans are the Markdown (and hand-written HTML) files in docs/superpow
     linked = true;
   } catch {} // symlinks need extra rights on Windows
 
-  const { items, total } = await listSuperpowersPlans(root);
+  const other = path.join(root, "Downloads");
+  await mkdir(other);
+  await fs.promises.writeFile(path.join(other, "2026-10-30-d.md"), "# D\n");
+  const missing = path.join(root, "nope");
+  const { items, total, paths } = await listPlans([{ raw: "docs/superpowers/plans", resolved: dir }, other, { raw: "~/nope", resolved: missing }]);
   const names = items.map((p) => p.name);
-  assert.ok(!names.includes("2026-10-24-a.html"), "HTML generated from a sibling .md is left out");
+  assert.ok(!names.includes("2026-10-24-a.html") && !names.includes("2026-11-01-b.html"), "HTML files are left out");
+  assert.ok(!names.includes("2026-11-03-c.markdown"), "only .md");
   assert.ok(!names.includes("notes.txt") && !names.includes("2027-01-01-old.md"), "other files and subfolders are left out");
   if (linked) assert.ok(!names.includes("2030-01-01-link.md"), "symlinks are skipped");
   // An undated file is "created" at its birth time (today here), so it sorts above the dated ones.
-  assert.deepEqual(names, ["undated.md", "2026-11-03-c.markdown", "2026-11-01-b.html", "2026-10-24-a.md"]);
-  assert.equal(total, 4);
+  assert.deepEqual(names, ["undated.md", "2026-10-30-d.md", "2026-10-24-a.md"]);
+  assert.equal(total, 3);
   const a = items.find((p) => p.name === "2026-10-24-a.md");
   assert.equal(a.title, "Plan A title");
-  assert.equal(a.file, path.join(await fs.promises.realpath(dir), "2026-10-24-a.md"));
-  assert.equal(items.find((p) => p.name === "2026-11-03-c.markdown").title, "");
-  assert.equal(items.find((p) => p.name === "2026-11-01-b.html").title, "", "HTML plans use their file name");
-  assert.deepEqual(await listSuperpowersPlans(path.join(root, "nope")), { items: [], total: 0 });
+  assert.equal(a.file, path.join(dir, "2026-10-24-a.md"));
+  assert.equal(a.dir, dir);
+  assert.deepEqual(paths, [
+    { raw: "docs/superpowers/plans", resolved: dir, exists: true },
+    { raw: other, resolved: other, exists: true },
+    { raw: "~/nope", resolved: missing, exists: false },
+  ]);
+  assert.deepEqual(await listPlans([missing]), { items: [], total: 0, paths: [{ raw: missing, resolved: missing, exists: false }] });
 });
 
 test("D12: the listing is capped at 50, and a 200-file listing is fast when warm", async (t) => {
@@ -91,12 +100,12 @@ test("D12: the listing is capped at 50, and a 200-file listing is fast when warm
     const month = String((Math.floor(i / 28) % 12) + 1).padStart(2, "0");
     await fs.promises.writeFile(path.join(dir, `2025-${month}-${day}-p${i}.md`), `# Plan ${i}\n`);
   }
-  const first = await listSuperpowersPlans(root, { limit: 500 });
+  const first = await listPlans([dir], { limit: 500 });
   assert.equal(first.items.length, 50);
   assert.equal(first.total, 50);
   assert.ok(first.items[0].created_at >= first.items[49].created_at);
   const t0 = performance.now();
-  await listSuperpowersPlans(root);
+  await listPlans([dir]);
   const warm = performance.now() - t0;
   assert.ok(warm < 100, `warm listing ${warm}ms`);
 });
@@ -106,8 +115,8 @@ test("datePrefix and isPlanFileName", () => {
   assert.equal(datePrefix("2026-02-30-x.md"), null, "not a real date");
   assert.equal(datePrefix("x-2026-11-04.md"), null);
   assert.equal(datePrefix("20261104.md"), null);
-  for (const ok of ["a.md", "2026-11-04-x.markdown", "b.html", "c.HTM"]) assert.equal(isPlanFileName(ok), true, ok);
-  for (const bad of ["../a.md", "a/b.md", "a\\b.md", "a.txt", "", "..md", "a\0.md", 5, null]) assert.equal(isPlanFileName(bad), false, String(bad));
+  for (const ok of ["a.md", "2026-11-04-x.md", "B.MD"]) assert.equal(isPlanFileName(ok), true, ok);
+  for (const bad of ["b.html", "x.markdown", "../a.md", "a/b.md", "a\\b.md", "a.txt", "", "..md", "a\0.md", 5, null]) assert.equal(isPlanFileName(bad), false, String(bad));
 });
 
 test("project store: stable keys, last_seen order, a cap of 50, prototype keys refused", async (t) => {

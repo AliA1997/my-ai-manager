@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { canRelabel, inferStageFromPath, inferStageFromText, resolveStage, stageInstructions, stageStep } from "../src/stages.js";
+import { canRelabel, inferStageFromPath, inferStageFromText, resolveStage, stageStep } from "../src/session-stage.js";
 import { SessionStore } from "../src/session-store.js";
 
 const TEXT_CASES = [
@@ -43,25 +43,24 @@ test("inferStageFromPath", () => {
   assert.equal(inferStageFromPath("planet.html"), null);
 });
 
-test("resolveStage follows flag → human → text → path → workflow", () => {
-  const all = { flag: "verification", human: "plan", text: "let's implement it", path: "a-interrogation.html", workflow: "plan" };
+test("resolveStage follows flag → human → text → path", () => {
+  const all = { flag: "verification", human: "plan", text: "let's implement it", path: "a-interrogation.html" };
   assert.deepEqual(resolveStage(all), { stage: "verification", source: "flag" });
   assert.deepEqual(resolveStage({ ...all, flag: undefined }), { stage: "plan", source: "human" });
   assert.deepEqual(resolveStage({ ...all, flag: undefined, human: undefined }), { stage: "implementation", source: "text" });
-  assert.deepEqual(resolveStage({ path: "a-interrogation.html", workflow: "plan" }), { stage: "interrogation", source: "path" });
-  assert.deepEqual(resolveStage({ workflow: "plan" }), { stage: "plan", source: "workflow" });
+  assert.deepEqual(resolveStage({ path: "a-interrogation.html" }), { stage: "interrogation", source: "path" });
   assert.deepEqual(resolveStage({}), { stage: null, source: null });
 });
 
 test("canRelabel never lets inference beat a human or flag label", () => {
-  for (const weak of ["text", "path", "workflow"]) {
+  for (const weak of ["text", "path"]) {
     assert.equal(canRelabel("human", weak), false);
     assert.equal(canRelabel("flag", weak), false);
   }
   assert.equal(canRelabel("human", "flag"), true);
   assert.equal(canRelabel("path", "text"), true);
   assert.equal(canRelabel("text", "path"), false);
-  assert.equal(canRelabel(null, "workflow"), true);
+  assert.equal(canRelabel(null, "path"), true);
 });
 
 test("store: human label wins over inference", async (t) => {
@@ -77,29 +76,25 @@ test("store: human label wins over inference", async (t) => {
   await assert.rejects(store.setStage(session.key, "bogus", "human"), { code: "VALIDATION_ERROR" });
 });
 
-test("stage text names the files and forbids starting the next stage", () => {
-  const i = stageInstructions("interrogation", { requirements: "r.md", plan: "p.md", artifact: "q.html" });
-  assert.match(i, /numbered questions, each with a recommended answer/);
-  assert.match(i, /q\.html/);
-  assert.match(i, /Do not start the next stage yourself/);
+test("stage poll text forbids fixing code in verification", () => {
   assert.match(stageStep("verification"), /do not fix code/);
   assert.equal(stageStep(null), "");
 });
 
 test("files in a plans/ or specs/ folder, and *.plan.md files, are plans (D8)", async () => {
-  const { isPlanFile, isPlanFolderPath } = await import("../src/stages.js");
+  const { isPlanFile, isPlanFolderPath } = await import("../src/session-stage.js");
   assert.equal(inferStageFromPath(["C:", "repo", "docs", "superpowers", "plans", "2026-11-04-x.md"].join(String.fromCharCode(92))), "plan");
   assert.equal(inferStageFromPath("/repo/docs/superpowers/specs/design.md"), "plan");
   assert.equal(inferStageFromPath("/repo/plans/auth-interrogation.md"), "interrogation", "a name rule still wins");
   assert.equal(inferStageFromPath("/repo/planning/notes.md"), null);
   assert.equal(isPlanFolderPath("/repo/Plans/x.md"), true);
-  assert.equal(isPlanFile("/x/feature.plan.md"), true);
-  assert.equal(isPlanFile("/x/feature-plan.html"), false, "a plan-stage file outside the plan folders is not on the Plans tab");
+  assert.equal(isPlanFile("/x/login.plan.md"), true);
+  assert.equal(isPlanFile("/x/login-plan.html"), false, "a plan-stage file outside the plan folders is not on the Plans tab");
   assert.equal(isPlanFile("/x/docs/superpowers/plans/a.md"), true);
 });
 
 test("effectiveStage: the label wins; an unlabeled session falls back to its path", async () => {
-  const { effectiveStage } = await import("../src/stages.js");
+  const { effectiveStage } = await import("../src/session-stage.js");
   assert.equal(effectiveStage({ stage: "verification", file: "/r/plans/x.html" }), "verification");
   assert.equal(effectiveStage({ file: "/r/plans/x.html" }), "plan");
   assert.equal(effectiveStage({ file: "/r/x.html", source_file: "/r/specs/x.md" }), "plan");

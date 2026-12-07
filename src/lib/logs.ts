@@ -3,7 +3,7 @@ import type { LogBody, LogEntry, LogState, SessionItem, Severity } from './types
 
 /** Pure helpers for the Claude log page: merging polled entries, entry references and the chosen session. */
 
-/** The stage filter of the session lists. "none" is a session that is not part of a feature. */
+/** The stage filter of the session lists. "none" is a session with no stage. */
 export const SESSION_FILTERS = [
   { value: 'plan', label: 'Plan' },
   { value: 'interrogation', label: 'Interrogation' },

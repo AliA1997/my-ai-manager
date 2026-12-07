@@ -291,7 +291,6 @@ test('the Connect Claude dialog is on / and /? with no agent, not with one, and 
     sessions: [
       { key: '0123456789abcdef', file: '/x/p.md', url: '/session/0123456789abcdef', status: 'open', agent },
     ],
-    workflows: [],
   });
   const shows = async (path: string, agent?: string): Promise<boolean> => {
     const stub = stubFetch({

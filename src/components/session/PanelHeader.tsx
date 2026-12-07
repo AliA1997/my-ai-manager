@@ -66,7 +66,9 @@ function RevisionMenu() {
           className="absolute right-0 z-10 mt-1 flex w-56 flex-col rounded-md border border-line bg-surface p-1 shadow-lg"
         >
           {failed ? <span className="p-2 text-muted">Could not load revisions.</span> : null}
-          {!failed && list === null ? <span className="p-2 text-muted">Loading earlier revisions…</span> : null}
+          {!failed && list === null ? (
+            <span className="p-2 text-muted">Loading earlier revisions…</span>
+          ) : null}
           {list?.length === 0 ? <span className="p-2 text-muted">No earlier revisions yet.</span> : null}
           {list?.map((r) => (
             <button
@@ -90,7 +92,6 @@ export const PanelHeader = memo(function PanelHeader() {
   const s = useSessionContext();
   const inferred = isInferred(s.stage, s.stageSource);
   const [stageNote, setStageNote] = useState<{ text: string; error: boolean } | null>(null);
-  const feature = s.workflow?.name ?? '';
   const changeStage = async (next: Stage | null): Promise<void> => {
     setStageNote({ text: 'Saving…', error: false });
     const error = await s.setStage(next);
@@ -109,24 +110,6 @@ export const PanelHeader = memo(function PanelHeader() {
               ← Dashboard
             </a>
           </li>
-          {feature ? (
-            <>
-              <li aria-hidden="true" className="text-muted">
-                ›
-              </li>
-              <li className="text-fg">{feature}</li>
-              {s.stage ? (
-                <>
-                  <li aria-hidden="true" className="text-muted">
-                    ›
-                  </li>
-                  <li aria-current="page" className="text-fg">
-                    {STAGE_TITLES[s.stage]}
-                  </li>
-                </>
-              ) : null}
-            </>
-          ) : null}
         </ol>
       </nav>
       <span className="flex flex-wrap items-center gap-2">

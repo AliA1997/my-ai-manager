@@ -31,7 +31,7 @@ async function world(t, { transcripts = 3, opts = {} } = {}) {
   const store = new SessionStore(stateDir);
   const hub = new DataHub(path.join(tmp, "data"));
   const errorStore = new LocalErrorStore(hub);
-  const srv = createServer({ store, stateDir, port: 0, version: "3.2.0", claudeDir, hub, errorStore, presenceGraceMs: 0, projectHome: tmp, ...opts });
+  const srv = createServer({ store, stateDir, port: 0, version: "3.2.0", claudeDir, hub, errorStore, presenceGraceMs: 0, projectHome: tmp, planEnv: { ...process.env, MY_LAVISH_PLAN_PATHS: JSON.stringify(["docs/superpowers/plans", "missing-plans"]) }, wslInfo: async () => null, ...opts });
   const { baseUrl } = await srv.listen();
   // The server closes the data folder's SQLite files first; Windows cannot delete open files.
   t.after(async () => {
@@ -45,6 +45,17 @@ async function world(t, { transcripts = 3, opts = {} } = {}) {
     const res = await fetch(baseUrl + p, { headers });
     return { status: res.status, body: await res.json() };
   };
+  /** Writes a plan .md into a plan folder and opens it through the Plans tab (a review of its generated HTML). */
+  async function openPlan(projectKey, rel, attach) {
+    const file = path.join(repo, rel);
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    await fs.promises.writeFile(file, "# Opened plan\n");
+    const res = await post(`/api/projects/${projectKey}/plans/open`, { name: path.basename(file) });
+    assert.equal(res.status, 200);
+    const { key } = await res.json();
+    if (attach) assert.equal((await post(`/api/${key}/claude-session`, { id: attach }, {})).status, 200);
+    return key;
+  }
   async function open(rel, attach) {
     const file = path.join(repo, rel);
     await fs.promises.mkdir(path.dirname(file), { recursive: true });
@@ -67,7 +78,7 @@ async function world(t, { transcripts = 3, opts = {} } = {}) {
     assert.equal(res.status, 200);
     return body.project.key;
   }
-  return { tmp, repo, baseUrl, store, errorStore, post, get, open, entry, log, project };
+  return { tmp, repo, baseUrl, store, errorStore, post, get, open, openPlan, entry, log, project };
 }
 
 test("isSeverity takes only the four ids, never prototype keys", () => {
@@ -255,15 +266,16 @@ test("planStatus maps review session states; archived wins", () => {
   assert.equal(planStatus({ status: "ended", ended_by: "approved", archived: true }), "Archived");
 });
 
-test("the project Plans tab lists docs/superpowers/plans files, joined with review sessions and error counts", async (t) => {
-  const { open, get, store, log, entry, project, repo } = await world(t);
+test("the project Plans tab lists the .md files in the plan folders, joined with review sessions and error counts", async (t) => {
+  const { open, openPlan, get, store, log, entry, project, repo } = await world(t);
   const key = await project();
   const dir = path.join(repo, "docs", "superpowers", "plans");
   await fs.promises.mkdir(dir, { recursive: true });
   for (let i = 1; i <= 52; i++) await fs.promises.writeFile(path.join(dir, `2026-01-${String((i % 28) + 1).padStart(2, "0")}-p${String(i).padStart(2, "0")}.md`), `# Plan ${i}\n`);
   await fs.promises.writeFile(path.join(dir, "2026-02-01-new.md"), "# Newest plan\n");
-  const opened = await open("docs/superpowers/plans/2026-02-02-opened.html", A);
-  await open("notes/feature-plan.html"); // a plan outside the plans folder is not listed
+  const opened = await openPlan(key, "docs/superpowers/plans/2026-02-02-opened.md", A);
+  await fs.promises.writeFile(path.join(dir, "2026-03-03-hand.html"), "<html></html>"); // HTML is not a plan file
+  await open("notes/login-plan.html"); // a plan outside the plans folder is not listed
   await store.transact((state) => {
     state.sessions[opened].status = "ended";
     state.sessions[opened].ended_by = "approved";
@@ -276,12 +288,17 @@ test("the project Plans tab lists docs/superpowers/plans files, joined with revi
   assert.equal(status, 200);
   assert.equal(body.items.length, 50, "capped at 50");
   assert.equal(body.total, 50);
-  assert.deepEqual(body.items.slice(0, 2).map((p) => p.name), ["2026-02-02-opened.html", "2026-02-01-new.md"], "newest created first");
+  assert.deepEqual(body.items.slice(0, 2).map((p) => p.name), ["2026-02-02-opened.md", "2026-02-01-new.md"], "newest created first");
+  assert.ok(!body.items.some((p) => p.name.endsWith(".html")), "only .md files are listed");
+  assert.deepEqual(body.paths.map((p) => [p.raw, p.exists]), [["docs/superpowers/plans", true], ["missing-plans", false]], "a missing plan folder is reported, not an error");
+  assert.equal(body.items[0].dir, fs.realpathSync.native(dir));
   const [first, second] = body.items;
   assert.deepEqual([first.status, first.error_count, first.worst_severity, first.url, first.stage], ["Approved", 2, "high", `/session/${opened}`, "plan"]);
   assert.deepEqual([second.status, second.title, second.review_key, second.url], ["Not opened", "Newest plan", null, null]);
-  assert.ok(!body.items.some((p) => p.name.includes("feature-plan")));
-  assert.equal((await get(`/api/errors/summary?project=${key}`)).body.plans, 50);
+  assert.ok(!body.items.some((p) => p.name.includes("login-plan")));
+  const summary = (await get(`/api/errors/summary?project=${key}`)).body;
+  assert.equal(summary.plans, 50);
+  assert.deepEqual([summary.session_errors, summary.plan_errors, summary.total_errors, summary.has_errors], [0, 2, 2, true]);
   assert.equal((await get(`/api/projects/${key}/plans`, { "Sec-Fetch-Site": "cross-site" })).status, 403);
   assert.equal((await get("/api/projects/0123456789abcdef/plans")).status, 404, "an unregistered key");
   assert.equal((await get("/api/projects/__proto__/plans")).status, 404, "a malformed key");
@@ -402,8 +419,9 @@ test("timing budgets: /api/errors warm under 50ms with 2,000 records; sessions w
 });
 
 test("an unlabeled session from before 0.3.0 still counts as a plan by its path, without being rewritten", async (t) => {
-  const { open, get, store, log, entry, project } = await world(t);
-  const planKey = await open("docs/superpowers/plans/old.html", A);
+  const { open, openPlan, get, store, log, entry, project } = await world(t);
+  const key = await project();
+  const planKey = await openPlan(key, "docs/superpowers/plans/old.md", A);
   const otherKey = await open("notes/old.html", B);
   // Sessions created before path inference have no stage until they are resumed.
   await store.transact((state) => {
@@ -413,7 +431,6 @@ test("an unlabeled session from before 0.3.0 still counts as a plan by its path,
     }
     return [null, true];
   });
-  const key = await project();
   const plans = (await get(`/api/projects/${key}/plans`)).body.items;
   assert.deepEqual(plans.map((p) => [p.review_key, p.stage]), [[planKey, "plan"]]);
   assert.equal((await log(entry(A))).status, 200);

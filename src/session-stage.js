@@ -1,6 +1,6 @@
 import path from "node:path";
 
-/** The four stages of a feature, in order. A session's stage is one of these or null (a plain review). */
+/** The stage labels a review session can carry. A session's stage is one of these or null (a plain review). */
 export const STAGES = ["plan", "interrogation", "implementation", "verification"];
 
 export const STAGE_TITLES = {
@@ -11,8 +11,8 @@ export const STAGE_TITLES = {
 };
 
 /** Where a stage label came from, strongest first. */
-export const STAGE_SOURCES = ["flag", "human", "text", "path", "workflow"];
-const STRENGTH = { flag: 5, human: 4, text: 3, path: 2, workflow: 1 };
+export const STAGE_SOURCES = ["flag", "human", "text", "path"];
+const STRENGTH = { flag: 4, human: 3, text: 2, path: 1 };
 
 export const SESSION_FEEDBACK_CATEGORIES = ["wrong-direction", "too-slow", "broke-something", "ignored-notes", "great-job"];
 export const CATEGORY_TITLES = {
@@ -25,11 +25,6 @@ export const CATEGORY_TITLES = {
 
 export const isStage = (s) => STAGES.includes(s);
 export const isStageSource = (s) => STAGE_SOURCES.includes(s);
-
-export function nextStage(stage) {
-  const i = STAGES.indexOf(stage);
-  return i >= 0 && i < STAGES.length - 1 ? STAGES[i + 1] : null;
-}
 
 // A stage needs a stage phrase, not any use of the word ("I plan to eat" is not a plan).
 const TEXT_RULES = [
@@ -94,19 +89,18 @@ export function effectiveStage(session) {
   return inferStageFromPath(session?.source_file ?? session?.file);
 }
 
-/** D8: a file the Plans tab lists — in a plans/ or specs/ folder, or a New-feature `*.plan.md` file. */
+/** D8: a file the Plans tab lists — in a plans/ or specs/ folder, or a `*.plan.md` file. */
 export function isPlanFile(file) {
   return isPlanFolderPath(file) || /\.plan\.md$/i.test(String(file ?? ""));
 }
 
-/** Decision 4: flag → human → text → path → workflow. Returns { stage, source } or { stage: null, source: null }. */
-export function resolveStage({ flag, human, text, path: file, workflow } = {}) {
+/** Decision 4: flag → human → text → path. Returns { stage, source } or { stage: null, source: null }. */
+export function resolveStage({ flag, human, text, path: file } = {}) {
   const candidates = [
     ["flag", isStage(flag) ? flag : null],
     ["human", isStage(human) ? human : null],
     ["text", text ? inferStageFromText(text) : null],
     ["path", file ? inferStageFromPath(file) : null],
-    ["workflow", isStage(workflow) ? workflow : null],
   ];
   for (const [source, stage] of candidates) if (stage) return { stage, source };
   return { stage: null, source: null };
@@ -117,23 +111,6 @@ export function canRelabel(current, next) {
   if (!current) return true;
   if (next === "flag" || next === "human") return true;
   return (STRENGTH[next] ?? 0) >= (STRENGTH[current] ?? 0);
-}
-
-/** What a stage's fresh Claude session is told to do (part of its launch prompt). */
-export function stageInstructions(stage, { requirements, plan, artifact }) {
-  const tail = "Do not start the next stage yourself; the human starts it from the page.";
-  switch (stage) {
-    case "plan":
-      return `Read the requirements in ${requirements} and write the implementation plan to ${plan}, following \`see playbook plan\`. ${tail}`;
-    case "interrogation":
-      return `Read ${plan}. Grill it: write numbered questions, each with a recommended answer, into ${artifact} following \`see playbook interrogation\`. After the user answers, update ${plan}. ${tail}`;
-    case "implementation":
-      return `Implement ${plan} task by task. After each task, update ${artifact} following \`see playbook progress\`. ${tail}`;
-    case "verification":
-      return `Verify the implementation of ${plan} against ${requirements}: run the tests and check each requirement. Record each acceptance criterion with pass/fail and evidence in ${artifact} following \`see playbook verification\`. Do not fix code in this stage. ${tail}`;
-    default:
-      return "";
-  }
 }
 
 /** The stage-specific part of poll's next_step (appended to the generic text). */

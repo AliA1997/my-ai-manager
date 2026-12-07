@@ -31,7 +31,6 @@ import {
   type Presence,
   type QueuedPrompt,
   type SessionPage,
-  type WorkflowView,
   LOG_TAG,
   saveQueue,
 } from '../../lib/session';
@@ -69,8 +68,6 @@ export type SessionController = {
   annotate: boolean;
   stage: Stage | null;
   stageSource: string | null;
-  workflow: WorkflowView | null;
-  nextStage: LiveState['nextStage'];
   outputs: OutputInfo[];
   currentOutput: string;
   latestRevision: number;
@@ -113,7 +110,6 @@ export type SessionController = {
   toggleAnnotate: () => void;
   selectOutput: (id: string) => void;
   connect: (resume: boolean) => Promise<boolean>;
-  connectNext: (key: string) => Promise<void>;
   cancelConnect: () => Promise<void>;
   showRevision: (n: number) => Promise<void>;
   showLatest: () => void;
@@ -162,14 +158,15 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
         live.push({ type: 'chat', chat: fresh.chat });
         live.push({ type: 'stage', stage: fresh.stage, source: fresh.stage_source });
         live.push({ type: 'outputs', outputs: fresh.outputs });
-        if (fresh.status === 'ended' && !live.get().ended) live.push({ type: 'ended', ended_by: fresh.ended_by });
+        if (fresh.status === 'ended' && !live.get().ended)
+          live.push({ type: 'ended', ended_by: fresh.ended_by });
       } catch {
         // the server also sends its own snapshot on connect; the next reconnect tries again
       }
     };
     const live = createLiveStore(
       key,
-      { workflow: page.workflow, baseUrl },
+      { baseUrl },
       {
         onReconnect: () => void refetch(),
         onEvent: (msg, state) => {
@@ -219,7 +216,6 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
     hint(`You are viewing revision r${n} (read-only). Go back to the latest to leave notes.`);
   const stage = live.stage ? live.stage.stage : page.stage;
   const stageSource = live.stage ? live.stage.source : page.stage_source;
-  const workflow = live.workflow ?? page.workflow;
   const claudeSessionId = live.claudeSessionId ?? page.claude_session_id ?? '';
 
   const launching = ui.launch !== null && ui.launch.mode !== 'copy';
@@ -485,8 +481,6 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
     annotate,
     stage,
     stageSource,
-    workflow,
-    nextStage: live.nextStage,
     outputs,
     currentOutput,
     latestRevision,
@@ -528,9 +522,6 @@ export function useSession(page: SessionPage, baseUrl: string): SessionControlle
     toggleAnnotate,
     selectOutput,
     connect: (resume) => connectWith(resume, key),
-    connectNext: async (nextKey) => {
-      await connectWith(false, nextKey);
-    },
     cancelConnect,
     showRevision,
     showLatest: () => {

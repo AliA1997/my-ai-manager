@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { createRoute, lazyRouteComponent } from '@tanstack/react-router';
 import { ErrorsSkeleton } from '../components/errors/ErrorsSkeleton';
 import { sendJson } from '../lib/api';
-import { findProject, isTabId, PROJECT_KEY, resolveTab, TAB_CONTEXT, type TabId } from '../lib/errors-tabs';
+import { findProject, hasNoErrors, isTabId, PROJECT_KEY, resolveTab, TAB_CONTEXT, type TabId } from '../lib/errors-tabs';
 import { isSessionFilter } from '../lib/logs';
 import { isFilter } from '../lib/severity';
 import {
@@ -33,11 +33,12 @@ export function validateErrorsSearch(raw: Record<string, unknown>): ErrorsSearch
 export async function loader(queryClient: QueryClient, search: ErrorsSearch): Promise<void> {
   const { projects } = await queryClient.ensureQueryData(projectsQuery());
   const project = findProject(projects, search.project);
-  const tab = resolveTab(search.tab, project);
+  // The counts decide which tabs exist; without them every tab shows and each one reports its own error.
+  const summary = await queryClient.ensureQueryData(summaryQuery(project?.key ?? '')).catch(() => null);
+  const tab = resolveTab(search.tab, project, hasNoErrors(summary));
   const list: ListSearch = { q: search.q, filter: search.filter, page: search.page };
-  const context = TAB_CONTEXT[tab];
+  const context = tab ? TAB_CONTEXT[tab] : undefined;
   await Promise.all([
-    project ? queryClient.ensureQueryData(summaryQuery(project.key)) : undefined,
     context ? queryClient.ensureQueryData(errorsQuery(context, list)) : undefined,
     tab === 'plans' && project ? queryClient.ensureQueryData(plansQuery(project.key)) : undefined,
     tab === 'sessions'

@@ -7,7 +7,6 @@ import {
   connectionButtons,
   connectionState,
   connectionText,
-  nextStageView,
   noteCount,
   outputFrameUrl,
   parsePage,
@@ -42,7 +41,6 @@ const page = {
   decision: null,
   poll_command: 'see poll /x/plan.md --stage plan',
   history: [],
-  workflow: null,
   artifact_base: `/artifact/${KEY}/${CAP}`,
   outputs: [{ id: 'main', file: '/x/plan.md', kind: 'md', revision: 2 }],
 };
@@ -53,7 +51,7 @@ const idle: Presence = {
   session_id: null,
   last_poll_at: null,
 };
-const base = { workflow: null, baseUrl: 'http://127.0.0.1:1' };
+const base = { baseUrl: 'http://127.0.0.1:1' };
 
 test('FE-11: the session loader fetches the page data once and starts the status read', async () => {
   const stub = stubFetch({ [`GET /api/${KEY}/page`]: page, 'GET /api/claude-status': { launch: 'on' } });
@@ -163,14 +161,9 @@ test('the connection card moves through its states', () => {
   assert.equal(connectionButtons('connected', null, null, true, true).viewLog, true);
 });
 
-test('stages: the approve label and the next-stage message', () => {
+test('stages: the approve label', () => {
   assert.equal(approveLabel('verification'), 'Accept');
   assert.equal(approveLabel(null), 'Approve plan');
-  assert.deepEqual(nextStageView({ from: 'plan', next: 'interrogation' }), {
-    text: 'Plan approved. Interrogation is ready.',
-    go: 'Start Interrogation →',
-  });
-  assert.equal(nextStageView({ next: null }).go, null);
 });
 
 test('live events fold into the state and ignore what they do not know', () => {
@@ -187,17 +180,11 @@ test('live events fold into the state and ignore what they do not know', () => {
   assert.deepEqual(s.ended, { by: 'approved' });
   assert.equal(applyEvent(s, { type: 'nonsense' }, base), s);
   assert.equal(applyEvent(s, 'text', base), s);
-  const wf = parsePage({
-    ...page,
-    workflow: { id: 'w', name: 'n', current: 'plan', stages: { plan: { status: 'current', key: KEY } } },
-  }).workflow;
-  const ready = applyEvent(
-    initialLive,
-    { type: 'stage-ready', next: 'interrogation', next_url: '/session/x', from: 'plan' },
-    { ...base, workflow: wf },
+  assert.equal(
+    applyEvent(s, { type: 'stage-ready', next: 'interrogation' }, base),
+    s,
+    'an unknown event is ignored',
   );
-  assert.equal(ready.workflow?.current, 'interrogation');
-  assert.equal(ready.nextStage?.next, 'interrogation');
 });
 
 test('the review reducer keeps the revision and the output apart', () => {
@@ -271,13 +258,14 @@ test('the session route refuses a malformed key', async () => {
 test('model picker: Haiku by default, Fable only with enterprise access, model sent in the body', async () => {
   const { availableModels, pickModel, DEFAULT_MODEL } = await import('../lib/models');
   assert.equal(DEFAULT_MODEL, 'claude-haiku-5-5');
-  assert.deepEqual(availableModels(false).map((m) => m.label), ['Haiku', 'Sonnet', 'Opus']);
-  assert.deepEqual(availableModels(true).map((m) => m.id), [
-    'claude-haiku-5-5',
-    'claude-sonnet-5-5',
-    'claude-opus-5-5',
-    'claude-fable-5-2',
-  ]);
+  assert.deepEqual(
+    availableModels(false).map((m) => m.label),
+    ['Haiku', 'Sonnet', 'Opus'],
+  );
+  assert.deepEqual(
+    availableModels(true).map((m) => m.id),
+    ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'],
+  );
   assert.equal(pickModel(null, false), 'claude-haiku-5-5');
   assert.equal(pickModel('claude-opus-5-5', false), 'claude-opus-5-5');
   assert.equal(pickModel('claude-fable-5-2', false), 'claude-haiku-5-5');
@@ -289,7 +277,14 @@ test('model picker: Haiku by default, Fable only with enterprise access, model s
     [`POST /api/${KEY}/decision`]: { ok: true },
   });
   try {
-    await action({ intent: 'send', key: KEY, prompts: [], domSnapshot: '', end: false, model: 'claude-sonnet-5-5' });
+    await action({
+      intent: 'send',
+      key: KEY,
+      prompts: [],
+      domSnapshot: '',
+      end: false,
+      model: 'claude-sonnet-5-5',
+    });
     assert.equal((stub.calls[0]?.body as { model?: string }).model, 'claude-sonnet-5-5');
     await action({
       intent: 'decision',

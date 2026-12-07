@@ -23,16 +23,12 @@ import { isSeverity, needsReason, SEVERITIES } from "./severity.js";
 import { serializeChat } from "./markdown.js";
 import { sessionKey, StoreError } from "./session-store.js";
 import { ensurePlanHtml, htmlPathFor, isMarkdownPath, renderPlanHtml } from "./plan-markdown.js";
-import { CATEGORY_TITLES, SESSION_FEEDBACK_CATEGORIES, STAGES, STAGE_TITLES, effectiveStage, inferStageFromText, isStage, nextStage, stageInstructions } from "./stages.js";
+import { CATEGORY_TITLES, SESSION_FEEDBACK_CATEGORIES, STAGES, STAGE_TITLES, effectiveStage, inferStageFromText, isStage } from "./session-stage.js";
 import { listOutputRevisions, listRevisions, readOutputRevision, readRevision, saveOutputRevision, saveRevision } from "./revisions.js";
 import { getOutput, imageType, kindOf, maxBytesFor, outputsOf, placeholderPage, promptOutput, renderOutputPage, withMermaid } from "./outputs.js";
 import { appendFeedback } from "./feedback-log.js";
-import {
-  advanceWorkflow, createWorkflow, ensureStageFile, getWorkflow, isFeatureName, listWorkflows, reopenStage,
-  requirementsFile, stageFile, updateStage,
-} from "./workflow-store.js";
-import { resolvePaths } from "./paths.js";
-import { findProjectRoot, isPlanFileName, listSuperpowersPlans } from "./project.js";
+import { cleanPlanPaths, defaultPlanPath, detectWsl, homeOf, MAX_PLAN_PATHS, readConfig, resolvePaths, resolvePlanPaths, writeConfig, wslDownloadsPath } from "./paths.js";
+import { findProjectRoot, isPlanFileName, listPlans } from "./project.js";
 import { getProject, isProjectKey, listProjects, registerProject } from "./project-store.js";
 import { CONTENT_TYPES, gzipAsset, PUBLIC_ASSETS, readAsset } from "./assets.js";
 import { createClaudeSessionLister, findLastPromptAt, findTranscript, readTranscript } from "./claude-log.js";
@@ -107,6 +103,11 @@ function originOf(value) {
     return null;
   }
 }
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+/** True for a loopback peer address: settings writes (PUT /api/plan-paths) are accepted only from this computer. */
+export const isLoopbackAddress = (addr) => LOOPBACK.has(String(addr ?? ""));
 
 /** True only when an Origin header is present and equals http://<Host>. */
 export function requireSameOrigin(req) {
@@ -202,7 +203,7 @@ export function createServer({
   claudeStatus = realClaudeStatus,
   claudeDir = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude"),
   errorLogFile = resolvePaths().errorLogFile,
-  errorSearch = false, // the USE_ERROR_SEARCH feature flag: /api/errors/similar and /api/errors/store answer 404 while off
+  errorSearch = false, // the USE_ERROR_SEARCH switch: /api/errors/similar and /api/errors/store answer 404 while off
   hub = null, // the DataHub over data/ (helpers/data-hub.js); null = a data folder inside stateDir
   errorStore = null, // src/error-store.js: Pinecone when USE_PINECONE=true and a key is set (cmdServer decides); else the file
   logDir = null, // shown in the console banner; server.log itself is opened by whoever starts the server
@@ -221,6 +222,11 @@ export function createServer({
   findClaudePath = findClaude,
   watchClaude = false, // the CLI turns it on: one recursive fs.watch on ~/.claude/projects, pushed on /api/claude-events
   idleWarnings = false, // S4: log the idle countdown at 5 min and 1 min (the server window shows it)
+  configPaths = null, // { configDir }: where config.json (planPaths) lives; null = a config folder inside stateDir
+  planEnv = process.env, // MY_LAVISH_PLAN_PATHS, USERPROFILE/HOME, XDG_* for the plan folders
+  planPlatform = process.platform,
+  planWsl = null, // inside WSL; null = detect
+  wslInfo = null, // async () => { distro, user } | null (tests pass a fake); null = wsl.exe on Windows
 }) {
   let cancelIdleWarnings = null;
   const data = hub ?? new DataHub(path.join(stateDir, "data"));
@@ -456,7 +462,6 @@ export function createServer({
       stage_source: s.stage_source ?? null,
       status: s.status,
       ended_by: s.ended_by ?? null,
-      workflow_id: s.workflow_id ?? null,
       updated_at: s.updated_at,
       agent: live ? (agents.get(s.key)?.agent ?? "agent") : agents.get(s.key)?.working ? "working" : null,
     };
@@ -508,7 +513,7 @@ export function createServer({
 
   async function homeSnapshot() {
     const sessions = (await store.listSessions()).map(sessionSummary);
-    return { type: "sessions", sessions, workflows: await listWorkflows(store) };
+    return { type: "sessions", sessions };
   }
 
   // Debounced: one dashboard update per burst of changes.
@@ -835,7 +840,7 @@ export function createServer({
         file,
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Welcome to My AI Manager</title></head>' +
           "<body><h1>Welcome to My AI Manager</h1><p>Claude is connected. Leave feedback on any part of this page, " +
-          "or start a feature with <code>see feature start</code>.</p></body></html>",
+          "or open a plan with <code>see &lt;file&gt;</code>.</p></body></html>",
       );
       const { session } = await openReviewSession(await canonicalFile(file), { reopen: true });
       res.json({ ok: true, key: session.key });
@@ -979,8 +984,20 @@ export function createServer({
         return sendErrorLogError(res, e);
       }
       const project = await projectFor(req.query.project);
-      const plans = project ? (await listSuperpowersPlans(project.root)).total : null;
-      res.json({ counts: summary.counts, plans, project: project ? projectView(project) : null, error_log: errors.where, error_store: errors.kind });
+      const plans = project ? (await listPlans((await planPathsFor(project)).paths)).total : null;
+      const sessionErrors = summary.counts?.session?.all ?? 0;
+      const planErrors = summary.counts?.plan?.all ?? 0;
+      res.json({
+        counts: summary.counts,
+        session_errors: sessionErrors,
+        plan_errors: planErrors,
+        total_errors: sessionErrors + planErrors,
+        has_errors: sessionErrors + planErrors > 0,
+        plans,
+        project: project ? projectView(project) : null,
+        error_log: errors.where,
+        error_store: errors.kind,
+      });
     } catch (e) {
       next(e);
     }
@@ -988,7 +1005,7 @@ export function createServer({
 
   // Past errors like a piece of text (for agents: "has this gone wrong before?"). Pinecone matches by meaning;
   // the local store, and Pinecone when offline, match by shared words (src/vector-cache.js).
-  const searchOff = (res) => res.status(404).json(errorBody("FEATURE_OFF", "Error search is off. Set USE_ERROR_SEARCH=true, then run see stop so the next command restarts the server."));
+  const searchOff = (res) => res.status(404).json(errorBody("SEARCH_OFF", "Error search is off. Set USE_ERROR_SEARCH=true, then run see stop so the next command restarts the server."));
 
   app.get("/api/errors/similar", async (req, res, next) => {
     try {
@@ -1062,9 +1079,123 @@ export function createServer({
     }
   });
 
-  // ---- projects (D9-D13): the CLI registers a project root; the page lists its superpowers plans ----
+  // ---- projects (D9-D13): the CLI registers a project root; the page lists the plans in the plan folders ----
 
   const normPath = (p) => (process.platform === "win32" ? String(p).toLowerCase() : String(p));
+
+  // ---- plan folders (P-plans): MY_LAVISH_PLAN_PATHS > config.json planPaths > Downloads ----
+
+  const planConfigPaths = configPaths?.configDir ? configPaths : { configDir: path.join(stateDir ?? os.tmpdir(), "config") };
+  const inWsl = planWsl ?? detectEnvironment({ env: planEnv, platform: planPlatform }).wsl;
+  const planHome = homeOf(planEnv, planPlatform);
+  const getWslInfo = wslInfo ?? (() => detectWsl({ platform: planPlatform }));
+  const planOrigin = planPlatform === "win32" ? "windows" : planPlatform === "darwin" ? "darwin" : inWsl ? "wsl" : "linux";
+
+  /** The resolved plan folders for a project (relative entries are under its root), or for no project. */
+  async function planPathsFor(project = null) {
+    const info = planPlatform === "win32" ? await getWslInfo().catch(() => null) : null;
+    return resolvePlanPaths({ config: readConfig(planConfigPaths), env: planEnv, platform: planPlatform, wsl: inWsl, projectRoot: project?.root ?? null, home: planHome, wslInfo: info });
+  }
+
+  const dirExists = (p) => fs.promises.stat(p).then((s) => s.isDirectory(), () => false);
+
+  async function planPathsView(project = null) {
+    const resolved = await planPathsFor(project);
+    const info = planPlatform === "win32" ? await getWslInfo().catch(() => null) : null;
+    let linuxDefault = null;
+    if (planPlatform === "win32") linuxDefault = info ? wslDownloadsPath(info.distro, info.user) : null;
+    else if (planPlatform === "linux") linuxDefault = defaultPlanPath({ env: planEnv, platform: "linux", wsl: inWsl, home: planHome });
+    return {
+      paths: await Promise.all(resolved.paths.map(async (p) => ({ raw: p.raw, resolved: p.resolved, exists: await dirExists(p.resolved) }))),
+      defaultPath: resolved.defaultPath,
+      linuxDefaultPath: linuxDefault,
+      origin: planOrigin,
+      wslDistro: planPlatform === "win32" ? info?.distro ?? null : inWsl ? planEnv.WSL_DISTRO_NAME || null : null,
+    };
+  }
+
+  const fromLoopback = (req) => isLoopbackAddress(req.socket?.remoteAddress);
+
+  app.get("/api/plan-paths", async (req, res, next) => {
+    try {
+      if (refusedCrossSite(req, res)) return;
+      const project = await projectFor(req.query.project);
+      res.json(await planPathsView(project));
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.put("/api/plan-paths", async (req, res, next) => {
+    try {
+      if (!fromLoopback(req)) return res.status(403).json(errorBody("FORBIDDEN", "Plan folders can only be changed from this computer"));
+      if (!requireSameOrigin(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Plan folders are changed from the app"));
+      if (!req.is("application/json")) return res.status(415).json(errorBody("UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json"));
+      const raw = req.body?.paths;
+      if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_PLAN_PATHS || raw.some((p) => typeof p !== "string" || !p.trim() || p.length > 4096 || p.includes("\0"))) {
+        return res.status(400).json(errorBody("VALIDATION_ERROR", `paths must be 1 to ${MAX_PLAN_PATHS} non-empty strings`));
+      }
+      await writeConfig(planConfigPaths, { planPaths: cleanPlanPaths(raw) });
+      touchIdle();
+      res.json(await planPathsView(await projectFor(req.query.project)));
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  /** The folder-picker roots: home, drive roots on Windows, and the WSL distro's root from Windows. */
+  async function folderRoots() {
+    const roots = [{ label: "Home", path: planHome }];
+    if (planPlatform === "win32") {
+      for (let c = 65; c <= 90; c++) {
+        const root = `${String.fromCharCode(c)}:\\`;
+        if (await dirExists(root)) roots.push({ label: root, path: root });
+      }
+      const info = await getWslInfo().catch(() => null);
+      if (info) roots.push({ label: `WSL: ${info.distro}`, path: `\\\\wsl.localhost\\${info.distro}\\` });
+    }
+    return roots;
+  }
+
+  function isUnder(child, parent) {
+    const p = planPlatform === "win32" ? path.win32 : path.posix;
+    const rel = p.relative(normPath(parent), normPath(child));
+    return rel === "" || (!rel.startsWith("..") && !p.isAbsolute(rel));
+  }
+
+  app.get("/api/folders", async (req, res, next) => {
+    try {
+      if (refusedCrossSite(req, res)) return;
+      const p = planPlatform === "win32" ? path.win32 : path.posix;
+      const asked = typeof req.query.path === "string" && req.query.path ? req.query.path : planHome;
+      if (asked.length > 4096 || asked.includes("\0") || !p.isAbsolute(asked)) {
+        return res.status(400).json(errorBody("VALIDATION_ERROR", "path must be an absolute folder path"));
+      }
+      const roots = await folderRoots();
+      let target = p.resolve(asked);
+      // A symlink must not lead out of the allowed roots (UNC WSL paths are left as given).
+      if (!/^[\\/]{2}/.test(target)) target = await fs.promises.realpath(target).catch(() => target);
+      const allowed = (dir) => roots.some((r) => isUnder(dir, r.path));
+      if (!allowed(target)) return res.status(403).json(errorBody("FORBIDDEN", "That folder cannot be browsed"));
+      let dirents;
+      try {
+        dirents = await fs.promises.readdir(target, { withFileTypes: true });
+      } catch (e) {
+        const code = e?.code === "ENOENT" || e?.code === "ENOTDIR" ? 404 : e?.code === "EACCES" || e?.code === "EPERM" ? 403 : 400;
+        return res.status(code).json(errorBody(code === 404 ? "NOT_FOUND" : "UNREADABLE", code === 404 ? "No such folder" : "That folder cannot be read"));
+      }
+      const folders = dirents
+        .filter((d) => d.isDirectory() && !d.name.startsWith("."))
+        .map((d) => ({ name: d.name, path: p.join(target, d.name) }))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+      const up = p.dirname(target);
+      const parent = up !== target && allowed(up) ? up : null;
+      touchIdle();
+      res.json({ path: target, parent, folders, roots });
+    } catch (e) {
+      next(e);
+    }
+  });
 
   function projectView(p) {
     return { key: p.key, name: p.name, root: p.root, url: `/errors?project=${encodeURIComponent(p.key)}` };
@@ -1077,7 +1208,8 @@ export function createServer({
 
   /** The project's plans (D12), joined with their review sessions and error counts. */
   async function projectPlans(project) {
-    const [listing, lookup] = await Promise.all([listSuperpowersPlans(project.root), classificationLookup()]);
+    const resolved = await planPathsFor(project);
+    const [listing, lookup] = await Promise.all([listPlans(resolved.paths), classificationLookup()]);
     const summary = await errorSummary(lookup);
     const byFile = new Map(); // a plan file (or the .html made from it) -> its most recently updated review session
     for (const s of lookup.sessions) {
@@ -1094,6 +1226,7 @@ export function createServer({
       return {
         name: p.name,
         file: p.file,
+        dir: p.dir,
         title: p.title || null,
         created_at: p.created_at,
         modified_at: p.modified_at,
@@ -1105,7 +1238,7 @@ export function createServer({
         url: s ? `/session/${encodeURIComponent(s.key)}` : null,
       };
     });
-    return { items, total: listing.total };
+    return { items, total: listing.total, paths: listing.paths };
   }
 
   // The only route that takes a directory: the CLI's working directory. Only a D9 project root is registered.
@@ -1145,7 +1278,7 @@ export function createServer({
       touchIdle();
       const plans = await projectPlans(project);
       data.index("plans", plans.items, (p) => ({ id: `plan_${sessionKey(p.file)}`, text: `${p.title ?? ""} ${p.name} ${p.file}`, filter: slug(p.status) }));
-      res.json({ project: projectView(project), items: plans.items, total: plans.total, next_offset: null });
+      res.json({ project: projectView(project), items: plans.items, total: plans.total, paths: plans.paths, next_offset: null });
     } catch (e) {
       next(e);
     }
@@ -1159,9 +1292,12 @@ export function createServer({
       const project = await projectFor(req.params.project);
       if (!project) return res.status(404).json(errorBody("NOT_FOUND", "Unknown project"));
       const name = req.body?.name;
+      const wanted = typeof req.body?.file === "string" ? req.body.file : null;
       if (!isPlanFileName(name)) return res.status(400).json(errorBody("VALIDATION_ERROR", "name must be a plan file name"));
-      // Only a file in the current listing: never a path built from what the client sent.
-      const plan = (await listSuperpowersPlans(project.root)).items.find((p) => p.name === name);
+      // Only a file in the current listing: never a path built from what the client sent. `file` picks
+      // between plans with the same name in different plan folders.
+      const listed = (await listPlans((await planPathsFor(project)).paths)).items;
+      const plan = listed.find((p) => p.name === name && (!wanted || normPath(p.file) === normPath(wanted)));
       if (!plan) return res.status(404).json(errorBody("NOT_FOUND", "No such plan in this project"));
       let real;
       let source;
@@ -1439,7 +1575,6 @@ export function createServer({
           queued_prompts: s.prompts.length,
           claude_session_id: s.claude_session_id ?? null,
           revision: s.revision,
-          ...(s.workflow_id ? { workflow_id: s.workflow_id } : {}),
           ...(s.decision ? { decision: s.decision.value } : {}),
         },
       });
@@ -1489,35 +1624,6 @@ export function createServer({
     }
   });
 
-  /** Opens (or reuses) the session for one workflow stage and returns it. */
-  async function openStageSession(wf, stage) {
-    const target = await ensureStageFile(wf, stage);
-    let file = target;
-    let sourceFile;
-    if (isMarkdownPath(target)) {
-      sourceFile = await canonicalFile(target);
-      file = (await ensurePlanHtml(target)).htmlPath;
-    }
-    const real = await canonicalFile(file);
-    const { session } = await store.upsertSession(real, baseUrl, { reopen: true, source_file: sourceFile, stage, workflow_id: wf.id });
-    if (session.revision === 0) await saveRevision(stateDir, session.key, 0, { file: session.file, sourceFile }).catch(() => {});
-    await watchSession(session);
-    await updateStage(store, wf.id, stage, { key: session.key });
-    return session;
-  }
-
-  /** Stage N is done or skipped: open stage N+1's session and tell the page. */
-  async function advance(wf, from, { skipped = false } = {}) {
-    const { workflow, next } = await advanceWorkflow(store, wf.id, { from, skipped });
-    let nextSession = null;
-    if (next) nextSession = await openStageSession(workflow, next);
-    const fromKey = workflow.stages[from].key;
-    const message = { type: "stage-ready", workflow_id: workflow.id, from, next, next_url: nextSession?.url ?? null, next_key: nextSession?.key ?? null };
-    if (fromKey) broadcast(fromKey, message);
-    notifyHome();
-    return { workflow: await getWorkflow(store, workflow.id), next, next_url: message.next_url, next_key: message.next_key };
-  }
-
   app.post("/api/:key/decision", async (req, res, next) => {
     try {
       if (!requireSameOrigin(req)) {
@@ -1557,31 +1663,12 @@ export function createServer({
       events.emit("feedback", key);
       await broadcastChat(key);
       const out = { ok: true, decision, status: session.status };
-      const wf = session.workflow_id ? await getWorkflow(store, session.workflow_id) : null;
       if (decision === "approve") {
         agents.delete(key);
         lastPresence.delete(key);
         clearGrace(key);
         events.emit("ended", key);
         broadcast(key, { type: "ended", ended_by: "approved" });
-        if (wf && wf.current === session.stage) Object.assign(out, await advance(wf, session.stage));
-      } else if (wf && session.stage === "verification" && wf.current === "verification") {
-        // Rejected verification: back to implementation with the issues queued as feedback.
-        const reopened = await reopenStage(store, wf.id, "implementation");
-        const implKey = reopened.stages.implementation.key;
-        if (implKey) {
-          const impl = await store.getSession(implKey);
-          if (impl?.status === "ended") await store.reopenSession(implKey);
-          await store.queuePrompts(implKey, {
-            prompts: [{ prompt_id: crypto.randomUUID(), prompt: `Verification found issues: ${comment.trim()}`, tag: "decision", selector: "", text: "", target: { decision: "request-changes", from: "verification" } }],
-          });
-          events.emit("feedback", implKey);
-          await broadcastChat(implKey);
-          const implSession = await store.getSession(implKey);
-          const message = { type: "stage-ready", workflow_id: wf.id, from: "verification", next: "implementation", next_url: implSession.url, next_key: implKey, reopened: true };
-          broadcast(key, message);
-          Object.assign(out, { next: "implementation", next_url: implSession.url, next_key: implKey, workflow: reopened });
-        }
       }
       res.json(out);
     } catch (e) {
@@ -1630,7 +1717,7 @@ export function createServer({
         return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
       }
       const snap = await homeSnapshot();
-      res.json({ sessions: snap.sessions, workflows: snap.workflows });
+      res.json({ sessions: snap.sessions });
     } catch (e) {
       next(e);
     }
@@ -1708,85 +1795,6 @@ export function createServer({
     }
   });
 
-  // ---- workflows: Plan → Interrogation → Implementation → Verification ----
-
-  app.post("/api/workflows", async (req, res, next) => {
-    try {
-      const fromPage = (req.headers.origin ?? req.headers.referer) !== undefined;
-      if (fromPage ? !requireSameOrigin(req) : !req.is("application/json")) {
-        return res.status(fromPage ? 403 : 415).json(errorBody(fromPage ? "FORBIDDEN_ORIGIN" : "UNSUPPORTED_MEDIA_TYPE", "Refused"));
-      }
-      const { name, dir, requirements, requirements_file: reqFile } = req.body ?? {};
-      if (!isFeatureName(name)) {
-        return res.status(400).json(errorBody("VALIDATION_ERROR", "name must be letters, digits, dot, dash or underscore (max 64)"));
-      }
-      if (typeof dir !== "string" || !path.isAbsolute(dir)) {
-        return res.status(400).json(errorBody("VALIDATION_ERROR", "dir must be an absolute folder path"));
-      }
-      const st = await fs.promises.stat(dir).catch(() => null);
-      if (!st?.isDirectory()) return res.status(400).json(errorBody("VALIDATION_ERROR", "dir must be an existing folder"));
-      const realDir = await fs.promises.realpath(dir);
-      const reqPath = requirementsFile(realDir, name);
-      if (typeof requirements === "string" && requirements.trim()) {
-        if (requirements.length > 200000) return res.status(400).json(errorBody("VALIDATION_ERROR", "requirements are too long"));
-        await fs.promises.writeFile(reqPath, requirements.endsWith("\n") ? requirements : requirements + "\n");
-      } else if (typeof reqFile === "string" && reqFile) {
-        try {
-          await fs.promises.copyFile(reqFile, reqPath);
-        } catch {
-          return res.status(400).json(errorBody("VALIDATION_ERROR", "requirements_file not readable"));
-        }
-      } else if (!(await fs.promises.stat(reqPath).catch(() => null))) {
-        return res.status(400).json(errorBody("VALIDATION_ERROR", "requirements (text) or requirements_file is required"));
-      }
-      const wf = await createWorkflow(store, { name, dir: realDir, requirements_file: reqPath });
-      const stage = wf.current ?? "plan";
-      const session = wf.stages[stage]?.key ? await store.getSession(wf.stages[stage].key) : await openStageSession(wf, stage);
-      notifyHome();
-      res.json({ workflow: await getWorkflow(store, wf.id), key: session.key, url: session.url, stage });
-    } catch (e) {
-      next(e);
-    }
-  });
-
-  app.get("/api/workflows", async (req, res, next) => {
-    try {
-      if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
-      res.json({ workflows: await listWorkflows(store) });
-    } catch (e) {
-      next(e);
-    }
-  });
-
-  app.get("/api/workflows/:id", async (req, res, next) => {
-    try {
-      if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
-      const wf = await getWorkflow(store, req.params.id);
-      if (!wf) return res.status(404).json(errorBody("MISSING", "no such workflow"));
-      res.json({ workflow: wf });
-    } catch (e) {
-      next(e);
-    }
-  });
-
-  app.post("/api/workflows/:id/skip", async (req, res, next) => {
-    try {
-      if (!requireSameOrigin(req)) {
-        return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Skip must come from the page"));
-      }
-      const wf = await getWorkflow(store, req.params.id);
-      if (!wf) return res.status(404).json(errorBody("MISSING", "no such workflow"));
-      if (!wf.current) return res.status(409).json(errorBody("WORKFLOW_DONE", "Every stage is finished"));
-      try {
-        res.json({ ok: true, ...(await advance(wf, wf.current, { skipped: true })) });
-      } catch (e) {
-        return sendStoreError(res, e);
-      }
-    } catch (e) {
-      next(e);
-    }
-  });
-
   // Every Claude session on this computer, live: the server watches the transcripts and pushes each change.
   app.get("/api/claude-events", (req, res) => {
     if (isCrossSite(req)) return res.status(403).json(errorBody("FORBIDDEN_ORIGIN", "Cross-origin request refused"));
@@ -1855,10 +1863,6 @@ export function createServer({
       const session = await store.getSession(key);
       if (!session) return res.status(404).json(errorBody("MISSING", `no session ${key}`));
       if (session.status === "ended") return res.status(409).json(errorBody("ENDED", "session ended"));
-      const wf = session.workflow_id ? await getWorkflow(store, session.workflow_id) : null;
-      if (wf && session.stage && wf.stages[session.stage]?.status === "locked") {
-        return res.status(409).json(errorBody("STAGE_LOCKED", `Finish (approve) or skip ${STAGE_TITLES[wf.current] ?? "the current stage"} first`));
-      }
       if (activePolls.get(key)?.listening) {
         return res.status(409).json(errorBody("LISTENER_ACTIVE", "An agent is already polling this session"));
       }
@@ -1889,16 +1893,12 @@ export function createServer({
       pendingLaunch.set(key, Date.now()); // set before any await below so a double click cannot start two runs
       const file = session.source_file ?? session.file;
       const prompt = buildHeadlessPrompt({
-        label: launchLabel({ file, feature: wf?.name, stage: session.stage }),
+        label: launchLabel({ file, stage: session.stage }),
         file,
         stage: session.stage,
         stageTitle: STAGE_TITLES[session.stage],
-        instructions: wf && session.stage
-          ? stageInstructions(session.stage, { requirements: wf.requirements_file, plan: stageFile(wf, "plan"), artifact: stageFile(wf, session.stage) })
-          : undefined,
       });
       if (!resume) await linkClaudeSession(key, sessionId);
-      if (wf && session.stage) await updateStage(store, wf.id, session.stage, { claude_session_id: sessionId });
       headless.set(key, { sessionId, claudePath, cwd: await findRepoRoot(session.dir), started: resume, running: false, usage: [], model });
       log(`Connect Claude (headless): ${titleOf(session)}`);
       res.json({ ok: true, claude_session_id: sessionId, mode: "headless", model });
@@ -2281,10 +2281,6 @@ export function createServer({
       poll.release();
       const after = await store.getSession(key);
       if (after?.stage) Object.assign(result, { stage: after.stage, stage_source: after.stage_source });
-      if (after?.workflow_id) {
-        const wf = await getWorkflow(store, after.workflow_id);
-        if (wf) result.workflow = { id: wf.id, name: wf.name, current: wf.current, plan_file: stageFile(wf, "plan"), requirements_file: wf.requirements_file };
-      }
       res.json(result);
       notifyHome();
     } finally {
@@ -2346,8 +2342,7 @@ export function createServer({
       if (!session) return res.status(404).json(errorBody("NOT_FOUND", "Unknown session"));
       const canResume = isClaudeSessionId(session.claude_session_id)
         && Boolean(await findTranscript(session.claude_session_id, { claudeDir }).catch(() => null));
-      const workflow = session.workflow_id ? await getWorkflow(store, session.workflow_id) : null;
-      res.json(chromeData(session, { baseUrl, canResume, workflow, artifactBase: `/artifact/${session.key}/${capFor(token, session.key)}` }));
+      res.json(chromeData(session, { baseUrl, canResume, artifactBase: `/artifact/${session.key}/${capFor(token, session.key)}` }));
     } catch (e) {
       next(e);
     }
@@ -2615,9 +2610,9 @@ export function createServer({
     ws.send(JSON.stringify(presence(key)));
     ws.send(JSON.stringify({ type: "chat", chat: serializeChat(session.chat) }));
     // A full snapshot, so a (re)connecting client catches up on everything it missed while disconnected:
-    // the stage (and the one after it), every output with its revision, the main revision, and the end.
+    // the stage, every output with its revision, the main revision, and the end.
     const stage = session.stage ?? null;
-    ws.send(JSON.stringify({ type: "stage", stage, source: session.stage_source ?? null, next_stage: stage ? nextStage(stage) ?? null : null, snapshot: true }));
+    ws.send(JSON.stringify({ type: "stage", stage, source: session.stage_source ?? null, snapshot: true }));
     ws.send(JSON.stringify({ type: "outputs", outputs: outputsView(session), snapshot: true }));
     ws.send(JSON.stringify({ type: "revision", revision: session.revision ?? 0 }));
     if (session.status === "ended") ws.send(JSON.stringify({ type: "ended", ended_by: session.ended_by ?? "user", snapshot: true }));

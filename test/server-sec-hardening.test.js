@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
 import { authHeaders, createServer, rawFetch } from "./helpers/authed-server.js";
+import { isLoopbackAddress } from "../src/server.js";
 import { SessionStore } from "../src/session-store.js";
 import { appNotBuiltHtml } from "../src/app-shell.js";
 import { renderPlanHtml, sanitizePlanHtml } from "../src/plan-markdown.js";
@@ -126,7 +127,7 @@ test("a (re)connecting WebSocket gets a full snapshot: stage, outputs with revis
   const types = got.map((m) => m.type);
   assert.ok(types.includes("stage"), types.join());
   const stage = got.find((m) => m.type === "stage");
-  assert.ok("next_stage" in stage);
+  assert.ok(!("next_stage" in stage), "no next stage: stages are labels only");
   const outputs = got.find((m) => m.type === "outputs");
   assert.ok(Array.isArray(outputs.outputs) && outputs.outputs.every((o) => typeof o.revision === "number"));
   assert.ok(types.includes("revision"));
@@ -153,4 +154,32 @@ test("Markdown output loses scripts, event handlers and javascript: URLs but kee
   assert.match(html, /class="language-mermaid"/);
   assert.match(html, /&lt;script&gt;/);
   assert.equal(sanitizePlanHtml('<a href="https://x.test/a">ok</a>'), '<a href="https://x.test/a">ok</a>');
+});
+
+test("PUT /api/plan-paths needs loopback, the token, the page Origin and JSON; folders refuse cross-site", async (t) => {
+  const { baseUrl } = await setup(t);
+  const body = JSON.stringify({ paths: ["~/plans"] });
+  const put = (headers, init = {}) => fetch(`${baseUrl}/api/plan-paths`, { method: "PUT", headers: { "content-type": "application/json", ...headers }, body, ...init });
+  assert.equal((await rawFetch(`${baseUrl}/api/plan-paths`, { method: "PUT", headers: { "content-type": "application/json", Origin: baseUrl }, body })).status, 401, "no token");
+  assert.equal((await put({})).status, 403, "no Origin");
+  assert.equal((await put({ Origin: "http://evil.test" })).status, 403, "foreign Origin");
+  assert.equal((await put({ Origin: "null" })).status, 403);
+  assert.equal((await fetch(`${baseUrl}/api/plan-paths`, { method: "PUT", headers: { "content-type": "text/plain", Origin: baseUrl }, body })).status, 415);
+  assert.equal((await fetch(`${baseUrl}/api/plan-paths`, { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  assert.equal((await fetch(`${baseUrl}/api/folders`, { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  assert.equal((await rawFetch(`${baseUrl}/api/folders`)).status, 401, "no token");
+  const outside = process.platform === "win32" ? "\\\\evil.example\\share" : "/etc";
+  assert.equal((await fetch(`${baseUrl}/api/folders?path=${encodeURIComponent(outside)}`)).status, 403, "outside the allowed roots");
+  for (const addr of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) assert.equal(isLoopbackAddress(addr), true, addr);
+  for (const addr of ["10.0.0.2", "192.168.1.5", "::ffff:10.0.0.2", "", undefined]) assert.equal(isLoopbackAddress(addr), false, String(addr));
+});
+
+test("the staged-workflow routes are gone", async (t) => {
+  const { baseUrl } = await setup(t);
+  for (const p of ["/api/workflows", "/api/workflows/x"]) {
+    const text = await (await fetch(baseUrl + p)).text();
+    assert.ok(!text.includes('"workflows"') && !text.includes('"workflow"'), p);
+  }
+  const sessions = await (await fetch(`${baseUrl}/api/sessions`)).json();
+  assert.ok(!("workflows" in sessions));
 });

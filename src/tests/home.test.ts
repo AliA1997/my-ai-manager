@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { QueryClient } from '@tanstack/react-query';
 import { parseHomeMessage, sessionStatus, splitSessions, timeAgo } from '../lib/home';
-import type { HomeSession, Workflow } from '../lib/types';
+import type { HomeSession } from '../lib/types';
 import { connect } from '../components/home/ConnectClaudeDialog';
 import { action, loader } from '../routes/home';
 import { renderRoute, stubFetch } from './helpers';
@@ -17,17 +17,9 @@ const session = (over: Partial<HomeSession>): HomeSession => ({
   updated_at: '2026-11-01T10:00:00Z',
   ...over,
 });
-const workflow: Workflow = {
-  id: 'wf1',
-  name: 'checkout',
-  dir: '/x/demo',
-  current: 'plan',
-  updated_at: '2026-11-01T10:00:00Z',
-  stages: { plan: { status: 'current', key: KEY }, interrogation: { status: 'locked' } },
-};
 const home = {
   sessions: [
-    session({ workflow_id: 'wf1', stage: 'plan', agent: 'working' }),
+    session({ stage: 'plan', agent: 'working' }),
     session({
       key: KEY2,
       url: `/session/${KEY2}`,
@@ -37,10 +29,9 @@ const home = {
     }),
     session({ key: '1111111111111111', url: '/session/1111111111111111', file: '/z/loose.md' }),
   ],
-  workflows: [workflow],
 };
 
-test('FE-11: the home loader fetches the sessions, features and the overview once', async () => {
+test('FE-11: the home loader fetches the sessions and the overview once', async () => {
   const stub = stubFetch({ 'GET /api/sessions': home });
   try {
     await loader(new QueryClient());
@@ -155,23 +146,18 @@ test('SEC-12: only a well-formed sessions message replaces the page data', () =>
   assert.equal(parseHomeMessage(JSON.stringify({ type: 'sessions', sessions: 'x' })), null);
   const ok = parseHomeMessage(JSON.stringify({ type: 'sessions', sessions: [session({})] }));
   assert.equal(ok?.sessions.length, 1);
-  assert.deepEqual(ok?.workflows, []);
 });
 
-test('the dashboard renders features, both session lists and no New feature button; markup stays text (SEC-4)', async () => {
+test('the dashboard renders both session lists; markup stays text (SEC-4)', async () => {
   const stub = stubFetch({ 'GET /api/sessions': home });
   try {
     const html = await renderRoute('/');
     assert.match(html, /<h1[^>]*>My AI Manager<\/h1>/);
-    assert.match(html, /checkout/);
-    assert.match(html, /Open (<!-- -->)?Plan(<!-- -->)? →/);
-    assert.match(html, /1\. Plan/);
+    assert.match(html, /plan\.md/);
     assert.match(html, /agent working/);
-    assert.match(html, /Features/);
     assert.match(html, /History/);
     assert.match(html, /Sessions/);
     assert.match(html, /Archive/);
-    assert.doesNotMatch(html, /New feature/);
     assert.match(html, /Sign out/);
     assert.ok(!html.includes('<b>other'), 'a file name is escaped, not parsed as markup');
     assert.doesNotMatch(html, /Nothing finished yet/);
@@ -181,16 +167,10 @@ test('the dashboard renders features, both session lists and no New feature butt
 });
 
 test('the dashboard explains an empty state', async () => {
-  const stub = stubFetch({ 'GET /api/sessions': { sessions: [], workflows: [] } });
+  const stub = stubFetch({ 'GET /api/sessions': { sessions: [] } });
   try {
     const html = await renderRoute('/');
-    assert.match(html, /No features yet/);
-    assert.equal(
-      html.split('see feature start &lt;name&gt; --requirements &lt;file&gt;').length - 1,
-      2,
-      'the onboarding and the empty list both give the command',
-    );
-    assert.doesNotMatch(html, /New feature/);
+    assert.match(html, /Start your first piece of work/);
     assert.match(html, /Nothing finished yet/);
     assert.match(html, /Nothing open/);
   } finally {
@@ -200,7 +180,7 @@ test('the dashboard explains an empty state', async () => {
 
 test('coming back to the dashboard checks again whether Claude is connected', async () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
-  let stub = stubFetch({ 'GET /api/sessions': { sessions: [], workflows: [] } });
+  let stub = stubFetch({ 'GET /api/sessions': { sessions: [] } });
   try {
     await loader(queryClient);
   } finally {
@@ -223,13 +203,12 @@ test('coming back to the dashboard checks again whether Claude is connected', as
 });
 
 test('the dashboard asks the person to connect Claude when no agent is connected', async () => {
-  const stub = stubFetch({ 'GET /api/sessions': { sessions: [], workflows: [] } });
+  const stub = stubFetch({ 'GET /api/sessions': { sessions: [] } });
   try {
     const html = await renderRoute('/');
     assert.ok(html.includes('Connect your Claude agent'));
     assert.match(html, /<button[^>]*>Connect Claude<\/button>/);
     assert.ok(!html.includes('Copy message') && !html.includes('your plan file'), 'nothing to copy or type');
-    assert.ok(!html.includes('Start a feature with Claude'), 'it only connects Claude');
   } finally {
     stub.restore();
   }
@@ -246,11 +225,16 @@ test('the connect dialog is left out once an agent is connected', async () => {
 
 test('the connect dialog cannot be closed, with or without earlier sessions', async () => {
   for (const sessions of [[], [session({ status: 'ended' })]]) {
-    const stub = stubFetch({ 'GET /api/sessions': { sessions, workflows: [] } });
+    const stub = stubFetch({ 'GET /api/sessions': { sessions } });
     try {
       const html = await renderRoute('/');
       assert.ok(html.includes('Connect your Claude agent') && !html.includes('Not now'));
-      assert.ok(html.includes('Connect Claude') && !html.includes('setup-token') && !html.includes('Not signed in to Claude Code yet?'), 'just the button, no instructions');
+      assert.ok(
+        html.includes('Connect Claude') &&
+          !html.includes('setup-token') &&
+          !html.includes('Not signed in to Claude Code yet?'),
+        'just the button, no instructions',
+      );
     } finally {
       stub.restore();
     }
@@ -294,7 +278,7 @@ test('the page links mark the current page', async () => {
 test('the dashboard shows whether Claude is connected, and unread notifications can be marked read', async () => {
   const note = { id: 'n1', kind: 'error', title: 'New error', message: 'x', at: '2026-11-01T10:00:00Z' };
   const none = stubFetch({
-    'GET /api/sessions': { sessions: [], workflows: [] },
+    'GET /api/sessions': { sessions: [] },
     'GET /api/data/notifications': { items: [note], page: 1, pages: 1, total: 1 },
   });
   try {

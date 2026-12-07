@@ -166,9 +166,9 @@ const SEVERITIES = ["low", "medium", "high", "send_to_it"];
 /** One entry of each severity from a plan session and from a plain session; then the /errors tabs count them. */
 async function errorTabs(baseUrl, workDir, stateDir) {
   const post = (p, body, headers = {}) => jsonFetch(baseUrl + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
-  const planFile = path.join(workDir, "docs", "superpowers", "plans", "smoke-plan.html");
+  const planFile = path.join(workDir, "docs", "plans", "smoke-plan.md");
   fs.mkdirSync(path.dirname(planFile), { recursive: true });
-  fs.copyFileSync(EXAMPLE, planFile);
+  fs.writeFileSync(planFile, "# Smoke plan\n\nA plan for the smoke test.\n");
   const plan = JSON.parse(await cli(["open", planFile, "--no-open", "--json"], env));
   const planKey = new URL(plan.session.url).pathname.split("/").pop();
   const plainFile = path.join(workDir, "review.html");
@@ -183,7 +183,7 @@ async function errorTabs(baseUrl, workDir, stateDir) {
       assert(logged.status === "logged" && logged.severity === severity, `logged ${label} ${severity}: ${JSON.stringify(logged)}`);
     }
   }
-  // D9/D10: workDir is a project (a .git folder) with two superpowers plans; stateDir is not a project.
+  // D9/D10: workDir is a project (a .git folder) with two plans in docs/plans (MY_LAVISH_PLAN_PATHS); stateDir is not a project.
   fs.mkdirSync(path.join(workDir, ".git"), { recursive: true });
   fs.writeFileSync(path.join(path.dirname(planFile), "2026-11-04-smoke-second.md"), "# Second smoke plan\n");
   const inProject = JSON.parse(await cli(["error-logs", "--dir", workDir, "--no-open", "--json"], env)).error_logs;
@@ -203,7 +203,7 @@ async function errorTabs(baseUrl, workDir, stateDir) {
     assert(list.total === 4 && list.items.every((i) => i.context === context), `${context} error tab lists 4`);
   }
   const plans = await jsonFetch(`${baseUrl}/api/projects/${projectKey}/plans`);
-  const opened = plans.items.find((p) => p.name === "smoke-plan.html");
+  const opened = plans.items.find((p) => p.name === "smoke-plan.md");
   const second = plans.items.find((p) => p.name === "2026-11-04-smoke-second.md");
   assert(plans.items.length === 2 && opened?.review_key === planKey && opened.error_count === 4 && opened.worst_severity === "send_to_it", `plans tab: ${JSON.stringify(plans.items)}`);
   assert(second?.status === "Not opened" && second.title === "Second smoke plan", `unopened plan: ${JSON.stringify(second)}`);
@@ -265,6 +265,7 @@ const env = {
   USE_PINECONE: "",
   PINECONE_API_KEY: "",
   CLAUDE_CONFIG_DIR: claudeDir,
+  MY_LAVISH_PLAN_PATHS: JSON.stringify(["docs/plans"]),
 };
 
 let failure = null;

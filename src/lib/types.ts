@@ -78,7 +78,6 @@ export type DataConfig = { config: { deletionRule: DeletionRule }; dir: string }
 
 export const STAGES = ['plan', 'interrogation', 'implementation', 'verification'] as const;
 export type Stage = (typeof STAGES)[number];
-export type StageStatus = 'locked' | 'current' | 'done' | 'skipped';
 
 export type HomeSession = {
   key: string;
@@ -88,20 +87,10 @@ export type HomeSession = {
   ended_by?: string | null;
   agent?: string | null;
   stage?: Stage | null;
-  workflow_id?: string | null;
   updated_at: string;
 };
 
-export type Workflow = {
-  id: string;
-  name: string;
-  dir: string;
-  current?: Stage | null;
-  updated_at: string;
-  stages?: Partial<Record<Stage, { status: StageStatus; key?: string | null }>>;
-};
-
-export type HomeData = { sessions: HomeSession[]; workflows: Workflow[] };
+export type HomeData = { sessions: HomeSession[] };
 
 export type LogEntry = {
   uuid?: string;
@@ -140,4 +129,23 @@ export type LogState = {
   reasons: Record<string, string>;
   /** True when the reader was at the bottom, so the page scrolls to the new entries. */
   stick: boolean;
+};
+
+/** One configured plan folder: as typed, as resolved on this system, and whether it exists. */
+export type PlanPath = { raw: string; resolved: string; exists: boolean };
+export type PlanPathsOrigin = 'windows' | 'wsl' | 'linux' | 'darwin';
+/** GET and PUT /api/plan-paths. An empty `paths` list means the default folder. */
+export type PlanPathsConfig = {
+  paths: PlanPath[];
+  defaultPath: string;
+  linuxDefaultPath: string | null;
+  origin: PlanPathsOrigin;
+  wslDistro: string | null;
+};
+/** GET /api/folders: one folder's subfolders, its parent and the roots to jump to. */
+export type FolderListing = {
+  path: string;
+  parent: string | null;
+  folders: { name: string; path: string }[];
+  roots: { label: string; path: string }[];
 };

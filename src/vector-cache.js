@@ -47,8 +47,8 @@ function hash(s) {
 export function embedText(text, dimensions = DIMENSIONS) {
   const v = new Float32Array(dimensions);
   const words = tokenize(text);
-  const add = (feature, weight) => {
-    const h = hash(feature);
+  const add = (token, weight) => {
+    const h = hash(token);
     v[h % dimensions] += (h & 0x80000000 ? -1 : 1) * weight; // the sign bit spreads collisions out
   };
   for (let i = 0; i < words.length; i++) {

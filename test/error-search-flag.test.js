@@ -35,12 +35,12 @@ async function serve(t, errorSearch) {
   return `http://127.0.0.1:${port}`;
 }
 
-test("search routes answer 404 FEATURE_OFF unless the flag is on", async (t) => {
+test("search routes answer 404 SEARCH_OFF unless the flag is on", async (t) => {
   const off = await serve(t, undefined);
   for (const p of ["/api/errors/similar?q=x", "/api/errors/store"]) {
     const res = await fetch(off + p);
     assert.equal(res.status, 404, p);
-    assert.equal((await res.json()).error.code, "FEATURE_OFF");
+    assert.equal((await res.json()).error.code, "SEARCH_OFF");
   }
   const on = await serve(t, true);
   assert.equal((await fetch(`${on}/api/errors/similar?q=x`)).status, 200);

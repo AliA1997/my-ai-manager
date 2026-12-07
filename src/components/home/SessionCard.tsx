@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { basename } from '../../lib/format';
-import { agentLabel, featureName, sessionStatus, STAGE_TITLES, timeAgo } from '../../lib/home';
-import type { HomeSession, Workflow } from '../../lib/types';
+import { agentLabel, sessionStatus, STAGE_TITLES, timeAgo } from '../../lib/home';
+import type { HomeSession } from '../../lib/types';
 import { linkClass } from '../shared/PageHeader';
 
 const pillClass = {
@@ -13,22 +13,14 @@ const pillClass = {
 
 type Props = {
   session: HomeSession;
-  workflows: readonly Workflow[];
   history: boolean;
   busy: boolean;
   onArchive: (key: string) => void;
 };
 
-/** One session card, in the open list or in History. Loose sessions can be archived. */
-export const SessionCard = memo(function SessionCard({
-  session,
-  workflows,
-  history,
-  busy,
-  onArchive,
-}: Props) {
+/** One session card, in the open list or in History. Open sessions can be archived. */
+export const SessionCard = memo(function SessionCard({ session, history, busy, onArchive }: Props) {
   const status = sessionStatus(session);
-  const feature = featureName(session, workflows);
   const stage = session.stage ? STAGE_TITLES[session.stage] : '';
   const agent = agentLabel(session);
   return (
@@ -38,12 +30,7 @@ export const SessionCard = memo(function SessionCard({
       </a>
       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
         <span className={`rounded-full px-2 py-0.5 ${pillClass[status]}`}>{status}</span>
-        {feature || stage ? (
-          <span className="text-muted">
-            {feature ? `${feature} · ` : ''}
-            {stage}
-          </span>
-        ) : null}
+        {stage ? <span className="text-muted">{stage}</span> : null}
       </div>
       <div className="mt-2 flex items-center justify-between text-xs text-muted">
         <span>
@@ -54,7 +41,7 @@ export const SessionCard = memo(function SessionCard({
           <a href={session.url} className={linkClass}>
             Open
           </a>
-        ) : !session.workflow_id ? (
+        ) : (
           <button
             type="button"
             disabled={busy}
@@ -64,7 +51,7 @@ export const SessionCard = memo(function SessionCard({
           >
             Archive
           </button>
-        ) : null}
+        )}
       </div>
     </article>
   );

@@ -64,8 +64,8 @@ export const ChatPanel = memo(function ChatPanel() {
       {s.chat.length === 0 && !s.ended ? (
         <div className="mb-2 rounded-lg border border-dashed border-line p-3 text-muted">
           <p className="mb-2">
-            Click any part of the plan to leave a note, or select text and press Comment. With the keyboard, Tab
-            into the page and use the arrow keys to move between blocks, then press Enter.
+            Click any part of the plan to leave a note, or select text and press Comment. With the keyboard,
+            Tab into the page and use the arrow keys to move between blocks, then press Enter.
           </p>
           <p>
             Notes wait above the tabs until you press Send to Agent. Ctrl+I switches between Annotate and
@@ -74,7 +74,13 @@ export const ChatPanel = memo(function ChatPanel() {
         </div>
       ) : null}
       {/* New messages are read out as they arrive (a polite log), so replies are heard without moving focus. */}
-      <div role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation" className="flex flex-col gap-2">
+      <div
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+        aria-label="Conversation"
+        className="flex flex-col gap-2"
+      >
         {s.chat.map((entry, i) => (
           <Bubble key={entry.prompt_id ?? `${entry.role}-${i}`} entry={entry} />
         ))}
