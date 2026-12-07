@@ -291,7 +291,7 @@ test("the project Plans tab lists the .md files in the plan folders, joined with
   assert.deepEqual(body.items.slice(0, 2).map((p) => p.name), ["2026-02-02-opened.md", "2026-02-01-new.md"], "newest created first");
   assert.ok(!body.items.some((p) => p.name.endsWith(".html")), "only .md files are listed");
   assert.deepEqual(body.paths.map((p) => [p.raw, p.exists]), [["docs/superpowers/plans", true], ["missing-plans", false]], "a missing plan folder is reported, not an error");
-  assert.equal(body.items[0].dir, dir);
+  assert.equal(body.items[0].dir, fs.realpathSync.native(dir));
   const [first, second] = body.items;
   assert.deepEqual([first.status, first.error_count, first.worst_severity, first.url, first.stage], ["Approved", 2, "high", `/session/${opened}`, "plan"]);
   assert.deepEqual([second.status, second.title, second.review_key, second.url], ["Not opened", "Newest plan", null, null]);
